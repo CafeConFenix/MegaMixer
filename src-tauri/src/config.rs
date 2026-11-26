@@ -1,0 +1,100 @@
+//! Ajustes guardados en %APPDATA%\MegaMixer\config.json.
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", content = "device", rename_all = "snake_case")]
+pub enum ParkingCfg {
+    None,
+    MuteSession,
+    Device(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Binding {
+    /// Canal de la GoXLR ("System", "Game", ...).
+    pub channel: String,
+    /// "app:discord.exe", "mic" o "out:<id de dispositivo>".
+    pub target: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub visible_outputs: Vec<String>,
+    pub links: Vec<(String, String)>,
+    /// Volumen de cada fuente, 0..=200.
+    pub volumes: BTreeMap<String, u16>,
+    pub mutes: BTreeSet<String>,
+    pub known_apps: BTreeSet<String>,
+    pub monitor: bool,
+    pub mic_device: Option<String>,
+    pub parking: ParkingCfg,
+    pub start_minimized: bool,
+    pub goxlr_enabled: bool,
+    pub goxlr_bindings: Vec<Binding>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            visible_outputs: Vec::new(),
+            links: Vec::new(),
+            volumes: BTreeMap::new(),
+            mutes: BTreeSet::new(),
+            known_apps: BTreeSet::new(),
+            monitor: false,
+            mic_device: None,
+            parking: ParkingCfg::None,
+            start_minimized: true,
+            goxlr_enabled: true,
+            goxlr_bindings: Vec::new(),
+        }
+    }
+}
+
+impl Config {
+    pub fn volume(&self, key: &str) -> u16 {
+        self.volumes.get(key).copied().unwrap_or(100)
+    }
+
+    pub fn muted(&self, key: &str) -> bool {
+        self.mutes.contains(key)
+    }
+
+    fn path() -> PathBuf {
+        let base = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        base.join("MegaMixer").join("config.json")
+    }
+
+    pub fn exists() -> bool {
+        Self::path().exists()
+    }
+
+    pub fn load() -> Config {
+        std::fs::read_to_string(Self::path())
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let path = Self::path();
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let tmp = path.with_extension("json.tmp");
+        if let Ok(json) = serde_json::to_string_pretty(self) {
+            if std::fs::write(&tmp, json).is_ok() {
+                let _ = std::fs::rename(&tmp, &path);
+            }
+        }
+    }
+}
+
+pub fn log_path() -> PathBuf {
+    Config::path().with_file_name("mega-mixer.log")
+}

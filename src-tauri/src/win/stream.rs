@@ -1,0 +1,347 @@
+//! Copias de audio: captura el sonido de un programa (o del micrófono) y lo reproduce en
+//! una o varias salidas con ganancia y limitador. Un hilo de captura + un hilo por salida.
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use mega_core::fifo::Fifo;
+use mega_core::gain::{apply_gain, peak};
+use windows::core::{implement, IUnknown, Interface, Result, HRESULT, PCWSTR};
+use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Media::Audio::{
+    ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
+    IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient, IAudioClient, IAudioRenderClient,
+    AUDCLNT_SHAREMODE_SHARED, AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
+    AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
+    PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVEFORMATEX,
+};
+use windows::Win32::System::Com::CLSCTX_ALL;
+use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+
+use super::{devices, ComGuard};
+
+pub const RATE: u32 = 48_000;
+pub const CHANNELS: usize = 2;
+const STREAMFLAGS_LOOPBACK: u32 = 0x0002_0000;
+const STREAMFLAGS_EVENTCALLBACK: u32 = 0x0004_0000;
+const STREAMFLAGS_SRC_DEFAULT_QUALITY: u32 = 0x0800_0000;
+const STREAMFLAGS_AUTOCONVERTPCM: u32 = 0x8000_0000;
+const BUFFER_FLAGS_SILENT: u32 = 0x2;
+/// 20 ms en unidades de 100 ns.
+const BUFFER_20MS: i64 = 200_000;
+/// Retardo objetivo en cada salida (muestras = frames × canales).
+const TARGET_SAMPLES: usize = (RATE as usize / 1000) * 30 * CHANNELS;
+const MAX_SAMPLES: usize = (RATE as usize / 1000) * 250 * CHANNELS;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// Audio de un proceso (y sus hijos) mediante "process loopback" (Windows 10 2004+).
+    Process(u32),
+    /// Micrófono; `None` = micrófono predeterminado.
+    Mic(Option<String>),
+}
+
+pub struct Route {
+    stop: Arc<AtomicBool>,
+    gain: Arc<AtomicU32>,
+    peak: Arc<AtomicU32>,
+    failed: Arc<AtomicBool>,
+    threads: Vec<JoinHandle<()>>,
+}
+
+impl Route {
+    pub fn start(source: Source, outputs: Vec<String>, gain: f32) -> Route {
+        let stop = Arc::new(AtomicBool::new(false));
+        let gain_a = Arc::new(AtomicU32::new(gain.to_bits()));
+        let peak_a = Arc::new(AtomicU32::new(0));
+        let failed = Arc::new(AtomicBool::new(false));
+        let fifos: Vec<Arc<Mutex<Fifo>>> = outputs
+            .iter()
+            .map(|_| Arc::new(Mutex::new(Fifo::new(MAX_SAMPLES))))
+            .collect();
+
+        let mut threads = Vec::new();
+        for (dev, fifo) in outputs.into_iter().zip(fifos.iter().cloned()) {
+            let (stop, failed) = (stop.clone(), failed.clone());
+            threads.push(std::thread::spawn(move || {
+                let _com = ComGuard::init();
+                if let Err(e) = render_loop(&dev, &fifo, &stop) {
+                    crate::log(&format!("salida {dev}: {e}"));
+                    failed.store(true, Ordering::Relaxed);
+                }
+            }));
+        }
+        {
+            let (stop, failed, g, p) = (stop.clone(), failed.clone(), gain_a.clone(), peak_a.clone());
+            threads.push(std::thread::spawn(move || {
+                let _com = ComGuard::init();
+                if let Err(e) = capture_loop(&source, &fifos, &stop, &g, &p) {
+                    crate::log(&format!("captura {source:?}: {e}"));
+                    failed.store(true, Ordering::Relaxed);
+                }
+            }));
+        }
+        Route {
+            stop,
+            gain: gain_a,
+            peak: peak_a,
+            failed,
+            threads,
+        }
+    }
+
+    pub fn set_gain(&self, gain: f32) {
+        self.gain.store(gain.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Pico del último bloque (ya con ganancia), y lo pone a cero.
+    pub fn take_peak(&self) -> f32 {
+        f32::from_bits(self.peak.swap(0, Ordering::Relaxed))
+    }
+
+    pub fn failed(&self) -> bool {
+        self.failed.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for Route {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        for t in self.threads.drain(..) {
+            let _ = t.join();
+        }
+    }
+}
+
+fn float_format() -> WAVEFORMATEX {
+    WAVEFORMATEX {
+        wFormatTag: 3, // WAVE_FORMAT_IEEE_FLOAT
+        nChannels: CHANNELS as u16,
+        nSamplesPerSec: RATE,
+        nAvgBytesPerSec: RATE * 4 * CHANNELS as u32,
+        nBlockAlign: (4 * CHANNELS) as u16,
+        wBitsPerSample: 32,
+        cbSize: 0,
+    }
+}
+
+struct Event(HANDLE);
+impl Event {
+    fn new() -> Result<Event> {
+        Ok(Event(unsafe { CreateEventW(None, false, false, PCWSTR::null())? }))
+    }
+    fn wait(&self, ms: u32) -> bool {
+        unsafe { WaitForSingleObject(self.0, ms) == WAIT_OBJECT_0 }
+    }
+}
+impl Drop for Event {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+// ---------- captura ----------
+
+fn capture_loop(
+    source: &Source,
+    fifos: &[Arc<Mutex<Fifo>>],
+    stop: &AtomicBool,
+    gain: &AtomicU32,
+    peak_out: &AtomicU32,
+) -> Result<()> {
+    let fmt = float_format();
+    let client = match source {
+        Source::Process(pid) => {
+            let c = activate_process_loopback(*pid)?;
+            unsafe {
+                c.Initialize(
+                    AUDCLNT_SHAREMODE_SHARED,
+                    STREAMFLAGS_LOOPBACK | STREAMFLAGS_EVENTCALLBACK | STREAMFLAGS_AUTOCONVERTPCM,
+                    BUFFER_20MS,
+                    0,
+                    &fmt,
+                    None,
+                )?;
+            }
+            c
+        }
+        Source::Mic(id) => {
+            let en = devices::enumerator()?;
+            let dev = match id {
+                Some(id) => devices::by_id(&en, id)?,
+                None => devices::default_input(&en)?,
+            };
+            let c: IAudioClient = unsafe { dev.Activate(CLSCTX_ALL, None)? };
+            unsafe {
+                c.Initialize(
+                    AUDCLNT_SHAREMODE_SHARED,
+                    STREAMFLAGS_EVENTCALLBACK | STREAMFLAGS_AUTOCONVERTPCM | STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                    BUFFER_20MS,
+                    0,
+                    &fmt,
+                    None,
+                )?;
+            }
+            c
+        }
+    };
+    let event = Event::new()?;
+    unsafe { client.SetEventHandle(event.0)? };
+    let cap: IAudioCaptureClient = unsafe { client.GetService()? };
+    unsafe { client.Start()? };
+
+    let mut block: Vec<f32> = Vec::with_capacity(RATE as usize / 10 * CHANNELS);
+    while !stop.load(Ordering::Relaxed) {
+        if !event.wait(100) {
+            continue;
+        }
+        loop {
+            let next = unsafe { cap.GetNextPacketSize()? };
+            if next == 0 {
+                break;
+            }
+            let mut data: *mut u8 = std::ptr::null_mut();
+            let mut frames = 0u32;
+            let mut flags = 0u32;
+            unsafe { cap.GetBuffer(&mut data, &mut frames, &mut flags, None, None)? };
+            let n = frames as usize * CHANNELS;
+            block.clear();
+            if flags & BUFFER_FLAGS_SILENT != 0 || data.is_null() {
+                block.resize(n, 0.0);
+            } else {
+                let samples = unsafe { std::slice::from_raw_parts(data as *const f32, n) };
+                block.extend_from_slice(samples);
+            }
+            unsafe { cap.ReleaseBuffer(frames)? };
+
+            apply_gain(&mut block, f32::from_bits(gain.load(Ordering::Relaxed)));
+            let p = peak(&block);
+            let prev = f32::from_bits(peak_out.load(Ordering::Relaxed));
+            if p > prev {
+                peak_out.store(p.to_bits(), Ordering::Relaxed);
+            }
+            for f in fifos {
+                if let Ok(mut f) = f.lock() {
+                    f.push(&block);
+                }
+            }
+        }
+    }
+    unsafe {
+        let _ = client.Stop();
+    }
+    Ok(())
+}
+
+#[implement(IActivateAudioInterfaceCompletionHandler)]
+struct Completion(Mutex<mpsc::Sender<()>>);
+
+impl IActivateAudioInterfaceCompletionHandler_Impl for Completion_Impl {
+    fn ActivateCompleted(&self, _op: Option<&IActivateAudioInterfaceAsyncOperation>) -> Result<()> {
+        if let Ok(tx) = self.0.lock() {
+            let _ = tx.send(());
+        }
+        Ok(())
+    }
+}
+
+/// PROPVARIANT con VT_BLOB, con la misma disposición en memoria que la de Windows (x64).
+#[repr(C)]
+struct BlobVariant {
+    vt: u16,
+    reserved: [u16; 3],
+    size: u32,
+    data: *mut u8,
+}
+
+fn activate_process_loopback(pid: u32) -> Result<IAudioClient> {
+    let params = AUDIOCLIENT_ACTIVATION_PARAMS {
+        ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+        Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
+            ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
+                TargetProcessId: pid,
+                ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+            },
+        },
+    };
+    let variant = BlobVariant {
+        vt: 65, // VT_BLOB
+        reserved: [0; 3],
+        size: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
+        data: &params as *const _ as *mut u8,
+    };
+    let (tx, rx) = mpsc::channel();
+    let handler: IActivateAudioInterfaceCompletionHandler = Completion(Mutex::new(tx)).into();
+    unsafe {
+        let op = ActivateAudioInterfaceAsync(
+            VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
+            &IAudioClient::IID,
+            Some((&variant as *const BlobVariant).cast()),
+            &handler,
+        )?;
+        rx.recv_timeout(Duration::from_secs(5))
+            .map_err(|_| windows::core::Error::from(E_FAIL))?;
+        let mut hr = HRESULT(0);
+        let mut unk: Option<IUnknown> = None;
+        op.GetActivateResult(&mut hr, &mut unk)?;
+        hr.ok()?;
+        unk.ok_or_else(|| windows::core::Error::from(E_FAIL))?.cast()
+    }
+}
+
+// ---------- reproducción ----------
+
+fn render_loop(device_id: &str, fifo: &Mutex<Fifo>, stop: &AtomicBool) -> Result<()> {
+    let en = devices::enumerator()?;
+    let dev = devices::by_id(&en, device_id)?;
+    let client: IAudioClient = unsafe { dev.Activate(CLSCTX_ALL, None)? };
+    let fmt = float_format();
+    unsafe {
+        client.Initialize(
+            AUDCLNT_SHAREMODE_SHARED,
+            STREAMFLAGS_EVENTCALLBACK | STREAMFLAGS_AUTOCONVERTPCM | STREAMFLAGS_SRC_DEFAULT_QUALITY,
+            BUFFER_20MS,
+            0,
+            &fmt,
+            None,
+        )?;
+    }
+    let event = Event::new()?;
+    unsafe { client.SetEventHandle(event.0)? };
+    let size = unsafe { client.GetBufferSize()? };
+    let render: IAudioRenderClient = unsafe { client.GetService()? };
+    let mut tmp = vec![0.0f32; size as usize * CHANNELS];
+    unsafe { client.Start()? };
+
+    while !stop.load(Ordering::Relaxed) {
+        if !event.wait(100) {
+            continue;
+        }
+        let padding = unsafe { client.GetCurrentPadding()? };
+        let frames = size.saturating_sub(padding);
+        if frames == 0 {
+            continue;
+        }
+        let n = frames as usize * CHANNELS;
+        if let Ok(mut f) = fifo.lock() {
+            // Si se acumula demasiado (relojes distintos), recorta para no ganar retardo.
+            if f.len() > TARGET_SAMPLES * 3 {
+                f.trim_to(TARGET_SAMPLES);
+            }
+            f.pop_into(&mut tmp[..n]);
+        }
+        unsafe {
+            let buf = render.GetBuffer(frames)?;
+            std::ptr::copy_nonoverlapping(tmp.as_ptr(), buf as *mut f32, n);
+            render.ReleaseBuffer(frames, 0)?;
+        }
+    }
+    unsafe {
+        let _ = client.Stop();
+    }
+    Ok(())
+}
