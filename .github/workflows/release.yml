@@ -19,7 +19,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: lts/*
-          cache: 'npm'
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -32,15 +31,15 @@ jobs:
             core
 
       - name: Install frontend dependencies
-        run: npm ci
+        run: npm install
 
       - name: Build and create GitHub Release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: 'MegaMixer ${{ github.ref_name }}'
-          releaseBody: 'Descarga el instalador para Windows 11.'
+          tagName: latest
+          releaseName: 'MegaMixer Latest'
+          releaseBody: 'Compilación automática para Windows 11 desde main.'
           releaseDraft: false
           prerelease: false
