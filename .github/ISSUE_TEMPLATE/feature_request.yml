@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest an idea for Mega Mixer
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: Describe the situation, e.g. "I stream and want my game on the headphones but not on the stream".
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How do you imagine it working?
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware involved
+      description: Sound card, mixer, controller… if it matters for this idea.

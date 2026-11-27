@@ -1,0 +1,41 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Issues in English or Spanish are both welcome.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Mega Mixer version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press Win+R, type `winver` and copy the version and build.
+      placeholder: "Windows 11 24H2 (26100.2314)"
+    validations:
+      required: true
+  - type: textarea
+    id: devices
+    attributes:
+      label: Audio devices
+      description: Sound card / interface, headphones, GoXLR, VB-Cable, MIDI controllers…
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Paste the end of `%APPDATA%\MegaMixer\mega-mixer.log` if it has anything relevant.
+      render: text
