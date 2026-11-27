@@ -1,6 +1,9 @@
 //! Motor: cada medio segundo mira qué programas suenan y aplica el patch bay.
 //! Entre medias, unas 15 veces por segundo, lee los medidores para la interfaz.
-use std::collections::{BTreeMap, HashMap};
+//!
+//! Está pensado para cualquier PC: sin tarjeta de sonido, sin micrófono, con el servicio de
+//! audio de Windows parado o con dispositivos que se conectan y desconectan en cualquier momento.
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -9,7 +12,7 @@ use mega_core::gain::fader_to_gain;
 use mega_core::plan::{plan_source, Parking, Plan, SourceKind, SourceView};
 
 use crate::config::ParkingCfg;
-use crate::model::{AppLive, DeviceInfo, Shared, MIC_KEY, OUT_PREFIX};
+use crate::model::{AppLive, DeviceInfo, Shared, Warning, MIC_KEY, OUT_PREFIX};
 use crate::win::devices::{self, Endpoint};
 use crate::win::policy::PolicyConfig;
 use crate::win::sessions::{self, Session};
@@ -36,6 +39,10 @@ const TICK: Duration = Duration::from_millis(66);
 const RECONCILE_EVERY: u32 = 8;
 const DEVICES_EVERY: Duration = Duration::from_secs(3);
 const RETRY_AFTER: Duration = Duration::from_secs(5);
+const AUDIO_SERVICE_RETRY: Duration = Duration::from_secs(3);
+
+/// Nombres de dispositivos virtuales que sirven como aparcamiento.
+const PARKING_HINTS: [&str; 4] = ["cable input", "vb-audio", "voicemeeter input", "virtual audio cable"];
 
 pub fn spawn(shared: Arc<Shared>, notify: Notifier) -> mpsc::Sender<Cmd> {
     let (tx, rx) = mpsc::channel();
@@ -43,11 +50,23 @@ pub fn spawn(shared: Arc<Shared>, notify: Notifier) -> mpsc::Sender<Cmd> {
         .name("mega-engine".into())
         .spawn(move || {
             let _com = ComGuard::init();
-            let mut eng = match Engine::new(shared, notify) {
-                Ok(e) => e,
-                Err(e) => {
-                    crate::log(&format!("no se pudo iniciar el motor: {e}"));
-                    return;
+            // Si el servicio de audio de Windows no responde, se reintenta sin cerrar el programa.
+            let mut eng = loop {
+                match Engine::new(shared.clone(), notify.clone()) {
+                    Ok(e) => break e,
+                    Err(e) => {
+                        crate::log(&format!("servicio de audio no disponible: {e}"));
+                        shared.model.lock().unwrap().warnings = vec![Warning::new("audio_service")];
+                        notify(Notify::State);
+                        match rx.recv_timeout(AUDIO_SERVICE_RETRY) {
+                            Ok(Cmd::Shutdown(ack)) => {
+                                let _ = ack.send(());
+                                return;
+                            }
+                            Err(RecvTimeoutError::Disconnected) => return,
+                            _ => {}
+                        }
+                    }
                 }
             };
             eng.run(rx);
@@ -67,6 +86,19 @@ struct LiveRoute {
     route: Route,
 }
 
+/// Qué hacer con cada programa en esta pasada.
+enum Action {
+    Plan(Plan),
+    /// Sus salidas están desconectadas: que suene por la predeterminada de Windows.
+    Fallback(f32),
+}
+
+struct Todo {
+    key: String,
+    action: Action,
+    idx: Vec<usize>,
+}
+
 struct Engine {
     shared: Arc<Shared>,
     notify: Notifier,
@@ -78,12 +110,16 @@ struct Engine {
     sessions: Vec<Session>,
     routes: HashMap<String, LiveRoute>,
     retry_at: HashMap<String, Instant>,
+    /// Rutas que fallaron (se avisa en pantalla con el nombre del programa).
+    failed: BTreeSet<String>,
+    names: HashMap<String, String>,
     applied_policy: HashMap<u32, Option<String>>,
     applied_volume: HashMap<u32, (u32, bool)>,
 }
 
 impl Engine {
     fn new(shared: Arc<Shared>, notify: Notifier) -> windows::core::Result<Engine> {
+        let en = devices::enumerator()?;
         let policy = match PolicyConfig::new() {
             Ok(p) => Some(p),
             Err(e) => {
@@ -94,7 +130,7 @@ impl Engine {
         Ok(Engine {
             shared,
             notify,
-            en: devices::enumerator()?,
+            en,
             policy,
             outputs: Vec::new(),
             endpoints: HashMap::new(),
@@ -102,6 +138,8 @@ impl Engine {
             sessions: Vec::new(),
             routes: HashMap::new(),
             retry_at: HashMap::new(),
+            failed: BTreeSet::new(),
+            names: HashMap::new(),
             applied_policy: HashMap::new(),
             applied_volume: HashMap::new(),
         })
@@ -111,36 +149,44 @@ impl Engine {
         let mut tick: u32 = 0;
         loop {
             let mut force = false;
-            match rx.recv_timeout(TICK) {
-                Ok(Cmd::Refresh) => force = true,
-                Ok(Cmd::SetOutputVolume(id, v)) => {
-                    if let Some(ep) = self.endpoints.get(&id) {
-                        ep.set_volume(v);
-                    }
-                    force = true;
-                }
-                Ok(Cmd::SetOutputMute(id, m)) => {
-                    if let Some(ep) = self.endpoints.get(&id) {
-                        ep.set_mute(m);
-                    }
-                    force = true;
-                }
-                Ok(Cmd::ResetWindowsRouting) => {
-                    if let Some(p) = &self.policy {
-                        let _ = p.clear_all();
-                    }
-                    self.applied_policy.clear();
-                    force = true;
-                }
-                Ok(Cmd::Shutdown(ack)) => {
-                    self.restore();
-                    let _ = ack.send(());
-                    return;
-                }
-                Err(RecvTimeoutError::Timeout) => {}
+            let first = match rx.recv_timeout(TICK) {
+                Ok(c) => Some(c),
+                Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => {
                     self.restore();
                     return;
+                }
+            };
+            // Junta todas las órdenes pendientes (un fader MIDI manda decenas por segundo).
+            let mut cmds: Vec<Cmd> = first.into_iter().collect();
+            cmds.extend(rx.try_iter());
+            for cmd in cmds {
+                match cmd {
+                    Cmd::Refresh => force = true,
+                    Cmd::SetOutputVolume(id, v) => {
+                        if let Some(ep) = self.endpoints.get(&id) {
+                            ep.set_volume(v);
+                        }
+                        force = true;
+                    }
+                    Cmd::SetOutputMute(id, m) => {
+                        if let Some(ep) = self.endpoints.get(&id) {
+                            ep.set_mute(m);
+                        }
+                        force = true;
+                    }
+                    Cmd::ResetWindowsRouting => {
+                        if let Some(p) = &self.policy {
+                            let _ = p.clear_all();
+                        }
+                        self.applied_policy.clear();
+                        force = true;
+                    }
+                    Cmd::Shutdown(ack) => {
+                        self.restore();
+                        let _ = ack.send(());
+                        return;
+                    }
                 }
             }
             if force || tick % RECONCILE_EVERY == 0 {
@@ -153,29 +199,29 @@ impl Engine {
         }
     }
 
-    fn refresh_devices(&mut self) -> Vec<DeviceInfo> {
+    /// Relee dispositivos cada pocos segundos. Devuelve los micrófonos si ha releído.
+    fn refresh_devices(&mut self) -> Option<Vec<DeviceInfo>> {
         let due = self.last_devices.map(|t| t.elapsed() >= DEVICES_EVERY).unwrap_or(true);
-        let mut inputs = Vec::new();
-        if due {
-            self.outputs = devices::list_outputs(&self.en).unwrap_or_default();
-            inputs = devices::list_inputs(&self.en).unwrap_or_default();
-            self.endpoints.retain(|id, _| self.outputs.iter().any(|d| &d.id == id));
-            for d in &self.outputs {
-                if !self.endpoints.contains_key(&d.id) {
-                    if let Ok(dev) = devices::by_id(&self.en, &d.id) {
-                        if let Ok(ep) = Endpoint::open(&dev) {
-                            self.endpoints.insert(d.id.clone(), ep);
-                        }
+        if !due {
+            return None;
+        }
+        self.outputs = devices::list_outputs(&self.en).unwrap_or_default();
+        let inputs = devices::list_inputs(&self.en).unwrap_or_default();
+        self.endpoints.retain(|id, _| self.outputs.iter().any(|d| &d.id == id));
+        for d in &self.outputs {
+            if !self.endpoints.contains_key(&d.id) {
+                if let Ok(dev) = devices::by_id(&self.en, &d.id) {
+                    if let Ok(ep) = Endpoint::open(&dev) {
+                        self.endpoints.insert(d.id.clone(), ep);
                     }
                 }
             }
-            self.last_devices = Some(Instant::now());
         }
-        inputs
+        self.last_devices = Some(Instant::now());
+        Some(inputs)
     }
 
     fn reconcile(&mut self) {
-        let device_scan = self.last_devices.map(|t| t.elapsed() >= DEVICES_EVERY).unwrap_or(true);
         let inputs = self.refresh_devices();
         self.sessions = sessions::list(&self.en, &self.outputs);
 
@@ -188,12 +234,10 @@ impl Engine {
                 .1
                 .push(i);
         }
-
-        struct Todo {
-            key: String,
-            plan: Plan,
-            idx: Vec<usize>,
+        for (k, (n, _)) in &groups {
+            self.names.insert(k.clone(), n.clone());
         }
+
         let mut todo: Vec<Todo> = Vec::new();
         let mic_plan;
         let mic_device;
@@ -201,7 +245,7 @@ impl Engine {
         {
             let mut m = self.shared.model.lock().unwrap();
             m.outputs = self.outputs.clone();
-            if device_scan {
+            if let Some(inputs) = inputs {
                 m.inputs = inputs;
             }
             m.out_levels = self.endpoints.iter().map(|(id, ep)| (id.clone(), ep.get())).collect();
@@ -215,7 +259,15 @@ impl Engine {
             apps.sort_by_key(|a| (a.key == SYSTEM_KEY, a.name.to_lowercase()));
             m.apps = apps;
 
-            // Programas nuevos: se conectan a la salida predeterminada (como ya sonaban).
+            // Recuerda el nombre de cada salida para mostrarlo aunque se desconecte.
+            for d in &self.outputs {
+                if m.cfg.output_names.get(&d.id) != Some(&d.name) {
+                    m.cfg.output_names.insert(d.id.clone(), d.name.clone());
+                    m.cfg_dirty = true;
+                }
+            }
+
+            // Programas nuevos: se conectan a la salida predeterminada (donde ya sonaban).
             let default_out = self.outputs.iter().find(|d| d.is_default).map(|d| d.id.clone());
             if let Some(def) = &default_out {
                 if m.cfg.visible_outputs.is_empty() {
@@ -235,48 +287,90 @@ impl Engine {
 
             let present = |id: &String| self.outputs.iter().any(|d| &d.id == id);
             let mut warnings = Vec::new();
+            if self.outputs.is_empty() {
+                warnings.push(Warning::new("no_outputs"));
+            }
+            if self.policy.is_none() && !self.outputs.is_empty() {
+                warnings.push(Warning::new("no_policy"));
+            }
             let parking = match &m.cfg.parking {
                 ParkingCfg::None => Parking::None,
                 ParkingCfg::MuteSession => Parking::MuteSession,
                 ParkingCfg::Device(id) if present(id) => Parking::Device(id.clone()),
                 ParkingCfg::Device(_) => {
-                    warnings.push(
-                        "El dispositivo de aparcamiento no está conectado: boost y copias en modo limitado.".into(),
-                    );
+                    warnings.push(Warning::new("parking_missing"));
                     Parking::None
                 }
             };
-            if self.policy.is_none() {
-                warnings.push("Esta versión de Windows no permite elegir la salida de cada programa.".into());
-            }
+
             let pb = m.patchbay();
-            for (key, (_, idx)) in &groups {
+            let mut needs_parking = Vec::new();
+            for (key, (name, idx)) in &groups {
                 let view = SourceView {
                     kind: SourceKind::App,
                     gain_pct: m.cfg.volume(key),
                     muted: m.cfg.muted(key),
                     outputs: pb.outputs_of(key).into_iter().filter(present).collect(),
                 };
-                if view.gain_pct > 100 && parking == Parking::None && key != SYSTEM_KEY {
-                    warnings.push(format!(
-                        "{}: el boost por encima de 100 % necesita un dispositivo de aparcamiento (Ajustes).",
-                        groups[key].0
-                    ));
+                if parking == Parking::None && key != SYSTEM_KEY && (view.gain_pct > 100 || view.outputs.len() > 1) {
+                    needs_parking.push(name.clone());
                 }
+                let action = if view.outputs.is_empty() && pb.has_any(key) && !view.muted {
+                    Action::Fallback(fader_to_gain(view.gain_pct).min(1.0))
+                } else {
+                    Action::Plan(plan_source(&view, &parking, true))
+                };
                 todo.push(Todo {
                     key: key.clone(),
-                    plan: plan_source(&view, &parking, true),
+                    action,
                     idx: idx.clone(),
                 });
             }
+            if !needs_parking.is_empty() {
+                // Si ya tiene VB-Cable o Voicemeeter, se le propone usarlo con un clic.
+                let candidate = self.outputs.iter().find(|d| {
+                    let n = d.name.to_lowercase();
+                    PARKING_HINTS.iter().any(|h| n.contains(h))
+                });
+                match candidate {
+                    Some(d) => warnings.push(Warning {
+                        code: "parking_suggest",
+                        name: Some(d.name.clone()),
+                        id: Some(d.id.clone()),
+                    }),
+                    None => {
+                        for n in needs_parking {
+                            warnings.push(Warning::named("needs_parking", n));
+                        }
+                    }
+                }
+            }
+            for key in &self.failed {
+                let name = if key == MIC_KEY {
+                    String::new()
+                } else {
+                    self.names.get(key).cloned().unwrap_or_default()
+                };
+                warnings.push(Warning {
+                    code: "route_failed",
+                    name: Some(name),
+                    id: Some(key.clone()),
+                });
+            }
+
+            let has_mic = !m.inputs.is_empty();
             let mic_view = SourceView {
                 kind: SourceKind::Mic,
                 gain_pct: m.cfg.volume(MIC_KEY),
-                muted: m.cfg.muted(MIC_KEY),
+                muted: m.cfg.muted(MIC_KEY) || !has_mic,
                 outputs: pb.outputs_of(MIC_KEY).into_iter().filter(present).collect(),
             };
             mic_plan = plan_source(&mic_view, &Parking::None, m.cfg.monitor);
-            mic_device = m.cfg.mic_device.clone();
+            mic_device = m
+                .cfg
+                .mic_device
+                .clone()
+                .filter(|id| m.inputs.iter().any(|d| &d.id == id));
             m.warnings = warnings;
             if m.cfg_dirty {
                 m.cfg_dirty = false;
@@ -293,15 +387,21 @@ impl Engine {
             let system = t.key == SYSTEM_KEY;
             for &i in &t.idx {
                 let pid = self.sessions[i].pid;
-                match &t.plan {
-                    Plan::Silent => self.set_session(i, 0.0, true),
-                    Plan::Direct { output, volume } => {
+                match &t.action {
+                    Action::Fallback(volume) => {
+                        if !system {
+                            self.set_policy(pid, None);
+                        }
+                        self.set_session(i, *volume, false);
+                    }
+                    Action::Plan(Plan::Silent) => self.set_session(i, 0.0, true),
+                    Action::Plan(Plan::Direct { output, volume }) => {
                         if !system {
                             self.set_policy(pid, Some(output));
                         }
                         self.set_session(i, *volume, false);
                     }
-                    Plan::Engine { outputs, park, .. } => match park {
+                    Action::Plan(Plan::Engine { outputs, park, .. }) => match park {
                         Parking::Device(id) => {
                             self.set_policy(pid, Some(id));
                             self.set_session(i, 1.0, false);
@@ -312,11 +412,11 @@ impl Engine {
                         }
                         Parking::None => self.set_session(i, 1.0, false),
                     },
-                    Plan::Hybrid {
+                    Action::Plan(Plan::Hybrid {
                         primary,
                         primary_volume,
                         ..
-                    } => {
+                    }) => {
                         if !system {
                             self.set_policy(pid, Some(primary));
                         }
@@ -328,26 +428,26 @@ impl Engine {
                 continue; // los sonidos del sistema no se pueden capturar por proceso
             }
             let Some(&first) = t.idx.first() else { continue };
-            let pid = self.sessions[first].pid;
-            match &t.plan {
-                Plan::Engine { outputs, gain, .. } => {
+            let source = Source::Process(self.sessions[first].pid);
+            match &t.action {
+                Action::Plan(Plan::Engine { outputs, gain, .. }) => {
                     wanted.insert(
                         t.key.clone(),
                         (
                             RouteSpec {
-                                source: Source::Process(pid),
+                                source,
                                 outputs: outputs.clone(),
                             },
                             *gain,
                         ),
                     );
                 }
-                Plan::Hybrid { extra, gain, .. } => {
+                Action::Plan(Plan::Hybrid { extra, gain, .. }) => {
                     wanted.insert(
                         t.key.clone(),
                         (
                             RouteSpec {
-                                source: Source::Process(pid),
+                                source,
                                 outputs: extra.clone(),
                             },
                             *gain,
@@ -374,15 +474,20 @@ impl Engine {
         // Limpia cachés de procesos que ya no existen.
         let alive: Vec<u32> = self.sessions.iter().map(|s| s.pid).collect();
         self.applied_volume.retain(|pid, _| alive.contains(pid));
+        self.applied_policy.retain(|pid, _| alive.contains(pid));
     }
 
     fn sync_routes(&mut self, wanted: HashMap<String, (RouteSpec, f32)>) {
         self.routes.retain(|k, _| wanted.contains_key(k));
+        self.failed.retain(|k| wanted.contains_key(k));
         for (key, (spec, gain)) in wanted {
-            let restart = match self.routes.get(&key) {
-                Some(r) => r.spec != spec || r.route.failed(),
-                None => true,
+            let (restart, was_failed) = match self.routes.get(&key) {
+                Some(r) => (r.spec != spec || r.route.failed(), r.route.failed()),
+                None => (true, false),
             };
+            if was_failed {
+                self.failed.insert(key.clone());
+            }
             if !restart {
                 self.routes[&key].route.set_gain(gain);
                 continue;
@@ -392,12 +497,12 @@ impl Engine {
                     continue;
                 }
             }
-            let was_failed = self.routes.get(&key).map(|r| r.route.failed()).unwrap_or(false);
             self.routes.remove(&key);
             if was_failed {
                 self.retry_at.insert(key.clone(), Instant::now() + RETRY_AFTER);
             } else {
                 self.retry_at.remove(&key);
+                self.failed.remove(&key);
             }
             let route = Route::start(spec.source.clone(), spec.outputs.clone(), gain);
             self.routes.insert(key, LiveRoute { spec, route });
@@ -449,11 +554,10 @@ impl Engine {
     /// Al salir: para las copias y deja cada programa sonando por su cuenta.
     fn restore(&mut self) {
         self.routes.clear();
-        let pb_and_cfg = {
+        let (pb, cfg) = {
             let m = self.shared.model.lock().unwrap();
             (m.patchbay(), m.cfg.clone())
         };
-        let (pb, cfg) = pb_and_cfg;
         for i in 0..self.sessions.len() {
             let (pid, key) = (self.sessions[i].pid, self.sessions[i].key.clone());
             let first = pb
@@ -466,7 +570,8 @@ impl Engine {
             }
             self.applied_volume.remove(&pid);
             let vol = fader_to_gain(cfg.volume(&key)).min(1.0);
-            self.set_session(i, vol, cfg.muted(&key) || first.is_none());
+            let silent = cfg.muted(&key) || (first.is_none() && !pb.has_any(&key));
+            self.set_session(i, vol, silent);
         }
         cfg.save();
     }

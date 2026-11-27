@@ -2,5 +2,6 @@
 pub mod fifo;
 pub mod gain;
 pub mod goxlr;
+pub mod midi;
 pub mod patchbay;
 pub mod plan;

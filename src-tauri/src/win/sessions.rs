@@ -71,7 +71,7 @@ pub fn list(en: &IMMDeviceEnumerator, outputs: &[DeviceInfo]) -> Vec<Session> {
             }
             let is_system = unsafe { ctl2.IsSystemSoundsSession() } == S_OK;
             let (key, name) = if is_system {
-                (SYSTEM_KEY.to_string(), "Sistema".to_string())
+                (SYSTEM_KEY.to_string(), "System".to_string())
             } else {
                 match process_exe(pid) {
                     Some(exe) => (format!("app:{}", exe.to_lowercase()), pretty_name(&exe)),

@@ -19,6 +19,47 @@ pub struct Binding {
     pub target: String,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MidiKindCfg {
+    Cc,
+    Note,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MidiAction {
+    /// Un fader o potenciómetro mueve el volumen.
+    Volume,
+    /// Un botón silencia o activa.
+    Mute,
+}
+
+/// Un control de un controlador MIDI asignado a una fuente o salida.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MidiBinding {
+    pub kind: MidiKindCfg,
+    /// 0..=15.
+    pub channel: u8,
+    pub number: u8,
+    pub action: MidiAction,
+    /// "app:discord.exe", "mic" o "out:<id de dispositivo>".
+    pub target: String,
+}
+
+impl MidiBinding {
+    pub fn control(&self) -> mega_core::midi::MidiControl {
+        mega_core::midi::MidiControl {
+            kind: match self.kind {
+                MidiKindCfg::Cc => mega_core::midi::MidiKind::Cc,
+                MidiKindCfg::Note => mega_core::midi::MidiKind::Note,
+            },
+            channel: self.channel,
+            number: self.number,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -34,6 +75,12 @@ pub struct Config {
     pub start_minimized: bool,
     pub goxlr_enabled: bool,
     pub goxlr_bindings: Vec<Binding>,
+    /// Último nombre conocido de cada salida (para mostrarlo aunque esté desconectada).
+    pub output_names: BTreeMap<String, String>,
+    /// "es", "en"... `None` = el idioma de Windows.
+    pub language: Option<String>,
+    pub midi_enabled: bool,
+    pub midi_bindings: Vec<MidiBinding>,
 }
 
 impl Default for Config {
@@ -50,6 +97,10 @@ impl Default for Config {
             start_minimized: true,
             goxlr_enabled: true,
             goxlr_bindings: Vec::new(),
+            output_names: BTreeMap::new(),
+            language: None,
+            midi_enabled: true,
+            midi_bindings: Vec::new(),
         }
     }
 }

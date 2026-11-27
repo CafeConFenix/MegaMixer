@@ -26,9 +26,9 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
-    "shortDescription": "Enrutador de audio por programa",
+    "shortDescription": "Per-app audio router and mixer",
     "windows": {
-      "nsis": { "languages": ["Spanish"], "installMode": "currentUser" }
+      "nsis": { "languages": ["English", "Spanish"], "displayLanguageSelector": true, "installMode": "currentUser" }
     }
   }
 }

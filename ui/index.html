@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -9,14 +9,14 @@
 <body>
 <div class="win">
   <header data-tauri-drag-region>
-    <div class="brand" data-tauri-drag-region>MEGA MIXER<small data-tauri-drag-region>enrutador de audio</small></div>
-    <button class="tbtn" id="btnSettings" title="Ajustes" aria-label="Ajustes">
+    <div class="brand" data-tauri-drag-region>MEGA MIXER<small data-tauri-drag-region data-i18n="app.subtitle"></small></div>
+    <button class="tbtn" id="btnSettings" data-i18n-title="btn.settings" data-i18n-aria="btn.settings">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     </button>
-    <button class="tbtn" id="btnMin" title="Minimizar" aria-label="Minimizar">
+    <button class="tbtn" id="btnMin" data-i18n-title="btn.minimize" data-i18n-aria="btn.minimize">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/></svg>
     </button>
-    <button class="tbtn close" id="btnClose" title="Cerrar (sigue funcionando en la bandeja)" aria-label="Cerrar en la bandeja">
+    <button class="tbtn close" id="btnClose" data-i18n-title="btn.close" data-i18n-aria="btn.close">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
     </button>
   </header>
@@ -32,16 +32,16 @@
 
   <section class="bay">
     <div class="bay-head">
-      <p class="hint">Arrastra un cable desde un programa hasta una salida para enlazarlo. Pulsa un cable para quitarlo. Cada fuente puede sonar en 1, 2 o 3 salidas. Sube un fader por encima de 100 % para darle boost.</p>
+      <p class="hint" data-i18n="bay.hint"></p>
       <div class="legend" id="legend"></div>
     </div>
     <div class="scroll">
       <div class="stage" id="stage">
-        <p class="row-label">PROGRAMAS, JUEGOS Y MICRÓFONO</p>
+        <p class="row-label" data-i18n="bay.sources"></p>
         <div class="row" id="rowApps"></div>
         <div class="gap"></div>
         <div class="row" id="rowOuts"></div>
-        <p class="row-label" style="margin:12px 0 0">SALIDAS DE AUDIO</p>
+        <p class="row-label" style="margin:12px 0 0" data-i18n="bay.outputs"></p>
         <svg class="cables" id="cables"></svg>
       </div>
     </div>
@@ -50,46 +50,69 @@
 
 <dialog id="settings" aria-labelledby="setTitle">
   <div class="dlg">
-    <h2 id="setTitle">Ajustes</h2>
+    <h2 id="setTitle" data-i18n="set.title"></h2>
 
     <section>
-      <h3>Arranque</h3>
-      <label class="sw"><input type="checkbox" id="optAutostart"> Iniciar con Windows</label>
-      <label class="sw"><input type="checkbox" id="optMinimized"> Arrancar escondido en la bandeja</label>
+      <h3 data-i18n="set.language"></h3>
+      <select id="optLang" data-i18n-aria="set.language"></select>
     </section>
 
     <section>
-      <h3>Micrófono</h3>
-      <select id="optMic" aria-label="Micrófono"></select>
+      <h3 data-i18n="set.startup"></h3>
+      <label class="sw"><input type="checkbox" id="optAutostart"> <span data-i18n="set.autostart"></span></label>
+      <label class="sw"><input type="checkbox" id="optMinimized"> <span data-i18n="set.minimized"></span></label>
     </section>
 
     <section>
-      <h3>Boost y varias salidas</h3>
-      <select id="optParking" aria-label="Dispositivo de aparcamiento"></select>
-      <p class="help">Para subir un programa por encima de 100 % o mandarlo a varias salidas sin desfase, Mega Mixer deja el sonido original en un dispositivo que no escuchas y reproduce copias procesadas. Lo más fiable es instalar VB-Cable (gratis) y elegir "CABLE Input" aquí. Sin dispositivo, el boost se queda en 100 % y la primera salida suena directa.</p>
+      <h3 data-i18n="set.mic"></h3>
+      <select id="optMic" data-i18n-aria="set.mic"></select>
+    </section>
+
+    <section>
+      <h3 data-i18n="set.boost"></h3>
+      <select id="optParking" data-i18n-aria="set.boost"></select>
+      <p class="help" data-i18n="set.boostHelp"></p>
+    </section>
+
+    <section>
+      <h3 data-i18n="set.midi"></h3>
+      <label class="sw"><input type="checkbox" id="optMidi"> <span data-i18n="set.midiToggle"></span></label>
+      <p class="help" data-i18n="set.midiHelp"></p>
+      <p class="help" id="midiPorts"></p>
+      <div class="midi-add" id="midiAdd">
+        <select id="midiTarget" data-i18n-aria="set.midiTarget"></select>
+        <select id="midiAction" data-i18n-aria="set.midiAction"></select>
+        <button class="btn" id="midiLearn" data-i18n="set.midiLearn"></button>
+      </div>
+      <div class="learning" id="midiLearning" hidden>
+        <span class="pulse"></span><span data-i18n="set.midiWaiting"></span>
+        <button class="btn" id="midiCancel" data-i18n="set.cancel"></button>
+      </div>
+      <ul class="midi-list" id="midiList"></ul>
     </section>
 
     <section>
       <h3>GoXLR</h3>
       <div class="status" id="gxStatus"><i></i><span></span></div>
-      <label class="sw"><input type="checkbox" id="optGoxlr"> Integración con GoXLR Utility</label>
-      <p class="help">Las salidas de la GoXLR (System, Game, Chat, Music, Sample) se mueven a la vez que los faders físicos. Además puedes hacer que un canal de la GoXLR controle cualquier programa o salida:</p>
+      <label class="sw"><input type="checkbox" id="optGoxlr"> <span data-i18n="set.goxlrToggle"></span></label>
+      <p class="help" data-i18n="set.goxlrHelp"></p>
       <div class="bind" id="gxBind"></div>
     </section>
 
     <section>
-      <h3>Mantenimiento</h3>
-      <p class="help">Si algún programa se queda sin sonido después de desinstalar o cerrar Mega Mixer a la fuerza, esto devuelve todos los programas a la salida predeterminada de Windows.</p>
+      <h3 data-i18n="set.maintenance"></h3>
+      <p class="help" data-i18n="set.maintenanceHelp"></p>
       <div class="btnrow">
-        <button class="btn" id="btnResetWin">Restablecer salidas de Windows</button>
-        <button class="btn danger" id="btnQuit">Salir de Mega Mixer</button>
+        <button class="btn" id="btnResetWin" data-i18n="set.reset"></button>
+        <button class="btn danger" id="btnQuit" data-i18n="set.quit"></button>
       </div>
     </section>
   </div>
-  <div class="dlg-foot"><button class="btn primary" id="btnSetDone">Listo</button></div>
+  <div class="dlg-foot"><button class="btn primary" id="btnSetDone" data-i18n="set.done"></button></div>
 </dialog>
 
-<div class="toast" id="toast" hidden><span id="toastMsg"></span><button id="toastUndo">Deshacer</button></div>
+<div class="toast" id="toast" hidden><span id="toastMsg"></span><button id="toastUndo" data-i18n="undo"></button></div>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,6 +1,8 @@
 {
   "name": "mega-mixer",
   "private": true,
+  "description": "Lightweight per-app audio router and mixer for Windows",
+  "license": "MIT",
   "version": "0.1.0",
   "scripts": {
     "tauri": "tauri",

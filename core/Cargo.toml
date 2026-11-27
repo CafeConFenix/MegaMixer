@@ -2,6 +2,6 @@
 name = "mega-core"
 version = "0.1.0"
 edition = "2021"
-description = "Lógica pura de Mega Mixer (patch bay, plan de rutas, ganancia, GoXLR). Sin dependencias."
+description = "Pure Mega Mixer logic (patch bay, routing plans, gain, GoXLR, MIDI). No dependencies."
 
 [dependencies]

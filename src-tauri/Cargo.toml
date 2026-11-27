@@ -2,7 +2,7 @@
 name = "mega-mixer"
 version = "0.1.0"
 edition = "2021"
-description = "Enrutador de audio por programa para Windows 11"
+description = "Lightweight per-app audio router and mixer for Windows"
 license = "MIT"
 
 [build-dependencies]
@@ -16,12 +16,14 @@ tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tungstenite = "0.24"
+midir = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.58"
 windows = { version = "0.58", features = [
   "implement",
   "Win32_Foundation",
+  "Win32_Globalization",
   "Win32_Security",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",

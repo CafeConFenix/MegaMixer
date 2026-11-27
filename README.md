@@ -1,89 +1,120 @@
 # Mega Mixer
 
-Enrutador de audio por programa para Windows 11 (y Windows 10 2004 o posterior).
+*[Leer en español](README.es.md)*
 
-- Manda el sonido de cada programa o juego a la salida que quieras, o a **2 o 3 salidas a la vez**.
-- Un fader por programa, **con boost hasta el 200 %** (por ejemplo, para Discord cuando alguien habla bajito).
-- El **micrófono** es un canal más: lo conectas a una salida y pulsas *Escuchar* para monitorizarte.
-- **Patch bay**: arrastra un cable de un programa a una salida para conectarlo y pulsa el cable para quitarlo.
-- **Integración con la GoXLR** a través de GoXLR Utility: los faders físicos y los de Mega Mixer se mueven a la vez, y puedes hacer que un fader de la GoXLR controle cualquier programa o salida.
-- Arranca con Windows, escondido en la bandeja, y gasta muy poco (está hecho en Rust).
+A lightweight per-app audio router and mixer for Windows 11 and Windows 10.
 
-## Instalación
+- Send each app or game to the output you want, or to **2 or 3 outputs at once**.
+- One fader per app, **with boost up to 200%** (handy for Discord when someone talks quietly).
+- The **microphone** is just another channel: patch it to an output and press *Listen* to monitor yourself.
+- **Patch bay**: drag a cable from an app to an output to connect it; click the cable to remove it.
+- Works with **any sound hardware**: onboard audio, USB headsets, Bluetooth, HDMI/TV, audio interfaces, virtual cables. Plug something in and it shows up; unplug it and its apps fall back to the Windows default output until it returns.
+- **MIDI controllers** of any brand (nanoKONTROL, X-Touch Mini, MIDImix…) can drive faders and mutes with *Learn*.
+- **GoXLR integration** through GoXLR Utility: physical and on-screen faders move together.
+- English and Spanish, following your Windows language (changeable in Settings).
+- Starts with Windows, hidden in the tray, and uses very little CPU and memory (written in Rust).
 
-1. Descarga `Mega Mixer_x.y.z_x64-setup.exe` de la página **Releases** del repositorio.
-2. Ejecútalo. Se instala solo para tu usuario y no pide permisos de administrador.
-3. La primera vez se abre la ventana. A partir de ahí arranca con Windows en la bandeja (junto al reloj).
+## Install
 
-Para abrirlo, haz clic en el icono de la bandeja. La **X** de la ventana solo la esconde; para cerrarlo del todo, usa **Salir** en el menú de la bandeja o en Ajustes.
+1. Download the installer from the repository's **Releases** page:
+   - `Mega Mixer_x.y.z_x64-setup.exe` for most PCs (Intel/AMD);
+   - `Mega Mixer_x.y.z_arm64-setup.exe` for ARM laptops (Snapdragon / Copilot+ PCs).
+2. Run it. It installs for your user only and doesn't need administrator rights.
+3. The window opens the first time. After that it starts with Windows in the tray (next to the clock).
 
-## Uso
+Click the tray icon to open it. The window's **X** only hides it; to quit completely, use **Quit** in the tray menu or in Settings.
 
-- **Conectar:** arrastra desde el punto de abajo de un programa hasta una salida. También puedes pulsar el programa y luego la salida.
-- **Desconectar:** pulsa el cable (se pone rojo al pasar el ratón por encima). Si te equivocas, pulsa *Deshacer*.
-- **Volumen:** arrastra el fader, usa la rueda del ratón o las flechas del teclado. Doble clic lo devuelve a 100 %.
-- **Boost:** por encima de la marca de 100, el fader se pone naranja. Hay un limitador para que no distorsione.
-- **Añadir salidas:** con el recuadro *Añadir salida*. La × de cada salida la quita junto con sus cables.
-- **Programas nuevos:** la primera vez que suena un programa, se conecta a la salida predeterminada de Windows (donde ya sonaba).
+### Requirements
 
-## Boost y varias salidas: el dispositivo de aparcamiento
+| Windows | What works |
+|---|---|
+| Windows 11, Windows 10 2004 (May 2020) or later | Everything. |
+| Windows 10 1803 – 1909 | Per-app outputs, volumes and the microphone. Boost and multiple outputs need app capture, which these versions don't have; Mega Mixer tells you instead of failing silently. |
+| Older | Volumes and the microphone only. |
 
-Windows deja elegir **una** salida por programa. Para el boost por encima de 100 % y para mandar un programa a varias salidas sin desfase, Mega Mixer captura el audio del programa y reproduce copias procesadas. El sonido original tiene que ir a algún sitio que no escuches: el **dispositivo de aparcamiento**.
+No sound card? Mega Mixer still runs: it shows what to plug in and picks the device up the moment it appears.
 
-1. Instala **VB-Cable** (gratis): <https://vb-audio.com/Cable/>
-2. En Mega Mixer, abre Ajustes → *Boost y varias salidas* y elige **CABLE Input**.
+## Usage
 
-Sin dispositivo de aparcamiento, Mega Mixer funciona en modo limitado: la primera salida suena directa (sin boost) y las demás reciben copias. La opción *Silenciar el original (experimental)* no necesita VB-Cable, pero depende de la versión de Windows. Si con ella no oyes nada, vuelve a VB-Cable.
+- **Connect:** drag from the dot under an app to an output. Or click the app, then the output (keyboard: Enter on the app, then Enter on the output).
+- **Disconnect:** click the cable (it turns red on hover). Made a mistake? Press *Undo*.
+- **Volume:** drag the fader, use the mouse wheel or the arrow keys (Shift for bigger steps). Double-click returns it to 100%.
+- **Boost:** above the 100 mark the fader turns orange. A limiter keeps it from distorting.
+- **Add outputs:** with the *Add output* box. The × on an output removes it along with its cables.
+- **New apps:** the first time an app plays, it is connected to the Windows default output (where it was already playing).
 
-Las copias tienen unos 20–30 ms de retardo. No se nota en música, juegos ni vídeo, pero si escuchas la misma fuente por dos salidas a la vez en la misma habitación, puede notarse un pequeño eco.
+## Boost and multiple outputs: the parking device
+
+Windows lets each app choose **one** output. To boost above 100% or send an app to several outputs in sync, Mega Mixer captures the app and plays processed copies. The original sound has to go somewhere you don't listen to: the **parking device**.
+
+1. Install **VB-Cable** (free): <https://vb-audio.com/Cable/>
+2. In Mega Mixer, open Settings → *Boost and multiple outputs* and pick **CABLE Input**. If Mega Mixer detects a virtual cable, it offers a one-click *Use it* button.
+
+Without a parking device Mega Mixer runs in limited mode: the first output plays directly (no boost) and the others get copies. *Mute the original (experimental)* needs no VB-Cable but depends on your Windows version; if you hear nothing, switch back to VB-Cable.
+
+Copies have about 20–30 ms of delay. You won't notice it in music, games or video, but hearing the same source from two outputs in the same room may give a slight echo.
+
+## MIDI controllers
+
+1. Settings → *MIDI controllers* → turn on *Use MIDI controllers*.
+2. Choose what to control (an app, the microphone or an output) and what it does (*Volume* for faders/knobs, *Mute* for buttons).
+3. Press **Learn** and move the fader or press the button. Done.
+
+A fader at the top equals 100% (use the on-screen fader for boost). On Windows a MIDI port can only be open in one program at a time, so Mega Mixer only opens your controllers while you have assignments or are learning one; otherwise they stay free for your DAW.
 
 ## GoXLR
 
-Necesitas **GoXLR Utility** abierta (<https://github.com/GoXLR-on-Linux/goxlr-utility>). Mega Mixer se conecta sola a ella (`localhost:14564`) y reintenta cada 5 segundos si no la encuentra.
+You need **GoXLR Utility** running (<https://github.com/GoXLR-on-Linux/goxlr-utility>). Mega Mixer connects to it automatically (`localhost:14564`) and retries every 5 seconds. Without a GoXLR this section simply does nothing.
 
-- Las salidas de la GoXLR (System, Game, Chat, Music, Sample) llevan la etiqueta **GoXLR**. Su fader en Mega Mixer **es** el fader de la GoXLR: si mueves uno, se mueve el otro.
-- En Ajustes → GoXLR puedes asignar cualquier canal a un programa o salida. Por ejemplo, *Sample → Discord* hace que el fader físico de Sample controle el volumen de Discord.
+- GoXLR outputs (System, Game, Chat, Music, Sample) are tagged **GoXLR**. Their fader in Mega Mixer **is** the GoXLR fader: move one and the other follows.
+- In Settings → GoXLR you can assign any channel to an app or output. For example, *Sample → Discord* makes the physical Sample fader control Discord.
 
-## Problemas
+## Troubleshooting
 
-- **Un programa se ha quedado sin sonido** después de cerrar Mega Mixer a la fuerza o desinstalarlo: abre el menú de la bandeja → *Restablecer salidas de Windows*, o ve a Configuración de Windows → Sistema → Sonido → Mezclador de volumen → *Restablecer*.
-- **Registro de errores:** `%APPDATA%\MegaMixer\mega-mixer.log`
-- **Ajustes guardados:** `%APPDATA%\MegaMixer\config.json` (si lo borras, Mega Mixer empieza de cero).
+- **An app has no sound** after force-closing or uninstalling Mega Mixer: tray menu → *Reset Windows outputs*, or Windows Settings → System → Sound → Volume mixer → *Reset*.
+- **"Couldn't copy audio"**: another app may be using that output in exclusive mode (some games and DAWs do). Turn off *Allow applications to take exclusive control* in the device's Windows sound properties.
+- **Log:** `%APPDATA%\MegaMixer\mega-mixer.log`
+- **Saved settings:** `%APPDATA%\MegaMixer\config.json` (delete it to start from scratch).
 
-## Cómo funciona
+## How it works
 
-| Parte | Qué hace |
+| Part | What it does |
 |---|---|
-| `core/` | Lógica pura con pruebas: patch bay, reglas de ruta, ganancia y limitador, cola de audio, utilidades de la GoXLR. |
-| `src-tauri/src/win/` | Audio de Windows: dispositivos, sesiones por programa, salida por programa (la misma función que el Mezclador de volumen de Windows) y captura por proceso (*process loopback*). |
-| `src-tauri/src/engine.rs` | Cada medio segundo aplica el patch bay; unas 15 veces por segundo lee los medidores. |
-| `src-tauri/src/goxlr.rs` | Cliente WebSocket de GoXLR Utility. |
-| `ui/` | La interfaz (HTML, CSS y JavaScript sin librerías). Si abres `ui/index.html` en un navegador, funciona con datos de ejemplo. |
+| `core/` | Pure logic with tests: patch bay, routing rules, gain and limiter, audio queue, GoXLR and MIDI parsing. |
+| `src-tauri/src/win/` | Windows audio: devices, per-app sessions, per-app output (the same mechanism as the Windows volume mixer) and per-process capture (*process loopback*). |
+| `src-tauri/src/engine.rs` | Applies the patch bay about twice a second and reads the meters about 15 times a second; re-detects devices every 3 seconds. |
+| `src-tauri/src/goxlr.rs`, `midi.rs` | GoXLR Utility WebSocket client and MIDI input. |
+| `ui/` | The interface (plain HTML, CSS and JavaScript). Open `ui/index.html` in a browser to try it with sample data: add `?scenario=basic` (a laptop), `?scenario=empty` (no sound card) or `?lang=en` / `?lang=es`. |
 
-Para cada programa, el motor elige la forma más barata:
+For each app the engine picks the cheapest way:
 
-- **Directo:** una salida y volumen ≤ 100 %. Windows hace todo y Mega Mixer no gasta CPU.
-- **Motor:** boost o varias salidas con dispositivo de aparcamiento. Se captura el programa y se reproduce en cada salida con ganancia y limitador.
-- **Híbrido:** varias salidas sin aparcamiento. La primera salida suena directa y el resto son copias.
+- **Direct:** one output and volume ≤ 100%. Windows does everything; Mega Mixer uses no CPU.
+- **Engine:** boost or several outputs with a parking device. The app is captured and played on each output with gain and a limiter.
+- **Hybrid:** several outputs without parking. The first output plays directly; the rest are copies.
+- **Fallback:** the app's outputs are unplugged, so it plays on the Windows default output until they come back.
 
-## Compilar
+## Translating
 
-Lo hace GitHub Actions solo (`.github/workflows/build.yml`) en cada subida a `main`. Para publicar una versión, crea una etiqueta:
+All interface text lives in `ui/i18n.js`. Copy the `en` block, change its key (for example `fr`) and translate the values; it will appear in Settings → Language. The three tray menu items are in `tray_texts` in `src-tauri/src/main.rs`.
+
+## Building
+
+GitHub Actions does it on every push to `main` (`.github/workflows/build.yml`), producing x64 and ARM64 installers. To publish a release, push a tag:
 
 ```bash
 git tag v0.1.0
 git push origin v0.1.0
 ```
 
-En tu PC (necesitas Rust y Node.js):
+Locally (you need Rust and Node.js):
 
 ```bash
 npm install
-npx tauri dev      # modo desarrollo
-npx tauri build    # instalador en src-tauri/target/release/bundle/nsis/
-cargo test --manifest-path core/Cargo.toml   # pruebas del núcleo
+npx tauri dev      # development mode
+npx tauri build    # installer in src-tauri/target/release/bundle/nsis/
+cargo test --manifest-path core/Cargo.toml   # core tests
 ```
 
-## Licencia
+## License
 
 MIT
