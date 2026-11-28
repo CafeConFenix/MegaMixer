@@ -1,8 +1,17 @@
-# Mega Mixer
+<p align="center"><img src="docs/media/banner.es.png" alt="Mega Mixer: enrutador de audio por programa para Windows" width="100%"></p>
 
-*[Read in English](README.md)*
+<p align="center">
+  <a href="../../releases/latest"><img alt="Descargar" src="https://img.shields.io/badge/descargar-%C3%BAltima%20versi%C3%B3n-5aa9ff"></a>
+  <img alt="Windows 10 y 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-5aa9ff">
+  <img alt="x64 y ARM64" src="https://img.shields.io/badge/arch-x64%20%7C%20ARM64-b48cff">
+  <img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-5fd6a8">
+</p>
+
+<p align="center"><a href="README.md">English</a> · <b>Español</b></p>
 
 Enrutador y mezclador de audio por programa, ligero, para Windows 11 y Windows 10.
+
+<p align="center"><img src="docs/media/hero.es.png" alt="Ventana de Mega Mixer: un fader por programa y por salida, y un patch bay con cables de los programas a las salidas" width="820"></p>
 
 - Manda el sonido de cada programa o juego a la salida que quieras, o a **2 o 3 salidas a la vez**.
 - Un fader por programa, **con boost hasta el 200 %** (por ejemplo, para Discord cuando alguien habla bajito).
@@ -13,6 +22,16 @@ Enrutador y mezclador de audio por programa, ligero, para Windows 11 y Windows 1
 - **Integración con la GoXLR** a través de GoXLR Utility: los faders físicos y los de la pantalla se mueven a la vez.
 - En español e inglés, según el idioma de Windows (se puede cambiar en Ajustes).
 - Arranca con Windows, escondido en la bandeja, y gasta muy poco (está hecho en Rust).
+
+## Así funciona
+
+<p align="center"><b>Cada programa a hasta 3 salidas</b><br><img src="docs/media/patch-bay.es.gif" alt="Arrastrar un cable de Cyberpunk 2077 a la TV y luego pulsar un cable para quitarlo" width="820"></p>
+
+<p align="center"><b>Boost por encima de 100 %</b><br><img src="docs/media/boost.es.gif" alt="Subir el fader de Discord por encima de 100 %, a la zona naranja de boost" width="420"></p>
+
+<p align="center"><b>Cualquier controlador MIDI con Aprender</b><br><img src="docs/media/midi-learn.es.gif" alt="Pulsar Aprender y asignar un fader del controlador a Spotify" width="560"></p>
+
+<p align="center"><b>Con cualquier hardware, incluso sin nada</b><br><img src="docs/media/laptop.es.png" alt="Mega Mixer en un portátil normal con altavoces y el micrófono integrado" width="640"></p>
 
 ## Instalación
 
@@ -33,6 +52,8 @@ Para abrirlo, haz clic en el icono de la bandeja. La **X** de la ventana solo la
 | Anteriores | Solo volúmenes y micrófono. |
 
 ¿Sin tarjeta de sonido? Mega Mixer arranca igual: te dice qué conectar y detecta el dispositivo en cuanto aparece.
+
+<p align="center"><img src="docs/media/no-sound-card.es.png" alt="Mega Mixer sin dispositivos de audio, explicando qué conectar" width="640"></p>
 
 ## Uso
 
@@ -55,6 +76,8 @@ Sin dispositivo de aparcamiento, Mega Mixer funciona en modo limitado: la primer
 Las copias tienen unos 20–30 ms de retardo. No se nota en música, juegos ni vídeo, pero si escuchas la misma fuente por dos salidas a la vez en la misma habitación, puede notarse un pequeño eco.
 
 ## Controladores MIDI
+
+<img src="docs/media/settings.es.png" alt="Ajustes: idioma, arranque, micrófono, boost, controladores MIDI y GoXLR" width="380" align="right">
 
 1. Ajustes → *Controladores MIDI* → activa *Usar controladores MIDI*.
 2. Elige qué controlar (un programa, el micrófono o una salida) y qué hace (*Volumen* para faders y potenciómetros, *Silenciar* para botones).

@@ -1,8 +1,17 @@
-# Mega Mixer
+<p align="center"><img src="docs/media/banner.png" alt="Mega Mixer: per-app audio router for Windows" width="100%"></p>
 
-*[Leer en español](README.es.md)*
+<p align="center">
+  <a href="../../releases/latest"><img alt="Download" src="https://img.shields.io/badge/download-latest%20release-5aa9ff"></a>
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-5aa9ff">
+  <img alt="x64 and ARM64" src="https://img.shields.io/badge/arch-x64%20%7C%20ARM64-b48cff">
+  <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5fd6a8">
+</p>
+
+<p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
 
 A lightweight per-app audio router and mixer for Windows 11 and Windows 10.
+
+<p align="center"><img src="docs/media/hero.png" alt="Mega Mixer window: a fader for every app and output, and a patch bay with cables from apps to outputs" width="820"></p>
 
 - Send each app or game to the output you want, or to **2 or 3 outputs at once**.
 - One fader per app, **with boost up to 200%** (handy for Discord when someone talks quietly).
@@ -13,6 +22,16 @@ A lightweight per-app audio router and mixer for Windows 11 and Windows 10.
 - **GoXLR integration** through GoXLR Utility: physical and on-screen faders move together.
 - English and Spanish, following your Windows language (changeable in Settings).
 - Starts with Windows, hidden in the tray, and uses very little CPU and memory (written in Rust).
+
+## See it in action
+
+<p align="center"><b>Patch any app to up to 3 outputs</b><br><img src="docs/media/patch-bay.gif" alt="Dragging a cable from Cyberpunk 2077 to the TV, then clicking a cable to remove it" width="820"></p>
+
+<p align="center"><b>Boost quiet voices past 100%</b><br><img src="docs/media/boost.gif" alt="Raising Discord's fader above 100% into the orange boost zone" width="420"></p>
+
+<p align="center"><b>Map any MIDI controller with Learn</b><br><img src="docs/media/midi-learn.gif" alt="Pressing Learn and assigning a controller fader to Spotify" width="560"></p>
+
+<p align="center"><b>Works with any hardware, even none</b><br><img src="docs/media/laptop.png" alt="Mega Mixer on a regular laptop with speakers and the built-in microphone" width="640"></p>
 
 ## Install
 
@@ -33,6 +52,8 @@ Click the tray icon to open it. The window's **X** only hides it; to quit comple
 | Older | Volumes and the microphone only. |
 
 No sound card? Mega Mixer still runs: it shows what to plug in and picks the device up the moment it appears.
+
+<p align="center"><img src="docs/media/no-sound-card.png" alt="Mega Mixer with no audio devices, explaining what to plug in" width="640"></p>
 
 ## Usage
 
@@ -55,6 +76,8 @@ Without a parking device Mega Mixer runs in limited mode: the first output plays
 Copies have about 20–30 ms of delay. You won't notice it in music, games or video, but hearing the same source from two outputs in the same room may give a slight echo.
 
 ## MIDI controllers
+
+<img src="docs/media/settings.png" alt="Settings: language, startup, microphone, boost, MIDI controllers and GoXLR" width="380" align="right">
 
 1. Settings → *MIDI controllers* → turn on *Use MIDI controllers*.
 2. Choose what to control (an app, the microphone or an output) and what it does (*Volume* for faders/knobs, *Mute* for buttons).

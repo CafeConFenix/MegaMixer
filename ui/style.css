@@ -160,3 +160,7 @@ dialog::backdrop{background:#000a}
 .icon-btn:hover{color:var(--danger);border-color:var(--line)}
 @media (max-width:520px){.midi-add{grid-template-columns:1fr}.midi-list em{display:none}}
 @media (prefers-reduced-motion:reduce){.pulse{animation:none}}
+/* nombre bajo el icono para que quepan nombres largos (Cyberpunk2077, Micrófono…) */
+.strip-name{flex-direction:column;height:46px;gap:4px}
+.strip-name>span:not(.appicon){display:block;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;text-align:center}
+.warn:empty{display:none}
