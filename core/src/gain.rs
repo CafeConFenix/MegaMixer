@@ -5,9 +5,28 @@ const KNEE: f32 = 0.8;
 /// Techo de salida: deja margen para que nunca haya clipping.
 const CEIL: f32 = 0.98;
 
-/// Posición del fader (0..=200 %) a ganancia lineal (0.0..=2.0).
+/// Exponente de la curva: con él, 50 % ≈ -10 dB, que el oído percibe como "la mitad".
+const TAPER: f32 = 1.661;
+/// Boost máximo al 200 %: +12 dB (el limitador evita la distorsión).
+const BOOST_DB: f32 = 12.0;
+
+/// Posición del fader (0..=200 %) a ganancia lineal.
+///
+/// Hasta 100 % sigue una curva de sonoridad (como un fader de mesa de mezclas, pero en %),
+/// para que la parte baja del fader sea útil. De 100 a 200 % sube en dB hasta +12 dB.
 pub fn fader_to_gain(pct: u16) -> f32 {
-    pct.min(MAX_FADER) as f32 / 100.0
+    let p = pct.min(MAX_FADER) as f32 / 100.0;
+    if p <= 1.0 {
+        p.powf(TAPER)
+    } else {
+        10f32.powf((p - 1.0) * BOOST_DB / 20.0)
+    }
+}
+
+/// La misma posición en decibelios (para mostrarla); `None` = silencio.
+pub fn fader_db(pct: u16) -> Option<f32> {
+    let g = fader_to_gain(pct);
+    (g > 0.0).then(|| 20.0 * g.log10())
 }
 
 /// Transparente hasta 0.8; por encima comprime suavemente y nunca pasa de 0.98.

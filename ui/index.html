@@ -10,6 +10,13 @@
 <div class="win">
   <header data-tauri-drag-region>
     <div class="brand" data-tauri-drag-region>MEGA MIXER<small data-tauri-drag-region data-i18n="app.subtitle"></small></div>
+    <button class="tbtn wide" id="btnScenes" aria-haspopup="menu" data-i18n-title="btn.scenesTitle">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <span data-i18n="btn.scenes"></span>
+    </button>
+    <button class="tbtn" id="btnCompact" aria-pressed="false" data-i18n-title="btn.compact" data-i18n-aria="btn.compact">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9h16M4 15h16"/><path d="m9 4 3 3 3-3M9 20l3-3 3 3"/></svg>
+    </button>
     <button class="tbtn" id="btnSettings" data-i18n-title="btn.settings" data-i18n-aria="btn.settings">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     </button>
@@ -66,12 +73,38 @@
     <section>
       <h3 data-i18n="set.mic"></h3>
       <select id="optMic" data-i18n-aria="set.mic"></select>
+      <label class="sw"><input type="checkbox" id="optDenoise"> <span data-i18n="set.denoise"></span></label>
+      <label class="sw"><input type="checkbox" id="optGate"> <span data-i18n="set.gate"></span></label>
+      <p class="help" data-i18n="set.micFxHelp"></p>
     </section>
 
     <section>
       <h3 data-i18n="set.boost"></h3>
       <select id="optParking" data-i18n-aria="set.boost"></select>
       <p class="help" data-i18n="set.boostHelp"></p>
+      <div class="btnrow"><button class="btn" id="btnBoostHelp" data-i18n="set.boostWizard"></button></div>
+    </section>
+
+    <section>
+      <h3 data-i18n="set.scenes"></h3>
+      <p class="help" data-i18n="set.scenesHelp"></p>
+      <ul class="midi-list" id="sceneList"></ul>
+      <div class="btnrow"><button class="btn" id="btnSceneSave2" data-i18n="scene.saveCurrent"></button></div>
+    </section>
+
+    <section>
+      <h3 data-i18n="set.hotkeys"></h3>
+      <p class="help" data-i18n="set.hotkeysHelp"></p>
+      <div class="hk-add" id="hkAdd">
+        <select id="hkAction" data-i18n-aria="set.hkAction"></select>
+        <select id="hkTarget" data-i18n-aria="set.hkTarget"></select>
+        <button class="btn" id="hkRecord" data-i18n="set.hkRecord"></button>
+      </div>
+      <div class="learning" id="hkRecording" hidden>
+        <span class="pulse"></span><span data-i18n="set.hkWaiting"></span>
+        <button class="btn" id="hkCancel" data-i18n="set.cancel"></button>
+      </div>
+      <ul class="midi-list" id="hkList"></ul>
     </section>
 
     <section>
@@ -101,6 +134,13 @@
 
     <section>
       <h3 data-i18n="set.maintenance"></h3>
+      <label class="sw"><input type="checkbox" id="optUpdates"> <span data-i18n="set.updates"></span></label>
+      <p class="help" id="versionInfo"></p>
+      <p class="help" data-i18n="set.diagHelp"></p>
+      <div class="btnrow">
+        <button class="btn" id="btnDiag" data-i18n="set.diagCopy"></button>
+        <button class="btn" id="btnIssue" data-i18n="set.diagIssue"></button>
+      </div>
       <p class="help" data-i18n="set.maintenanceHelp"></p>
       <div class="btnrow">
         <button class="btn" id="btnResetWin" data-i18n="set.reset"></button>
@@ -109,6 +149,34 @@
     </section>
   </div>
   <div class="dlg-foot"><button class="btn primary" id="btnSetDone" data-i18n="set.done"></button></div>
+</dialog>
+
+<dialog id="boostWizard" class="small" aria-labelledby="bwTitle">
+  <div class="dlg">
+    <h2 id="bwTitle" data-i18n="bw.title"></h2>
+    <p class="help" data-i18n="bw.intro"></p>
+    <ol class="steps">
+      <li><b data-i18n="bw.s1"></b><span data-i18n="bw.s1d"></span>
+        <div class="btnrow"><button class="btn primary" id="bwDownload" data-i18n="bw.download"></button></div></li>
+      <li><b data-i18n="bw.s2"></b><span data-i18n="bw.s2d"></span></li>
+      <li><b data-i18n="bw.s3"></b><span data-i18n="bw.s3d"></span></li>
+    </ol>
+    <p class="help" data-i18n="bw.alt"></p>
+    <div class="btnrow"><button class="btn" id="bwTryMute" data-i18n="bw.tryMute"></button></div>
+  </div>
+  <div class="dlg-foot"><button class="btn" id="bwClose" data-i18n="bw.close"></button></div>
+</dialog>
+
+<dialog id="sceneDialog" class="small" aria-labelledby="scTitle">
+  <form class="dlg" id="sceneForm" method="dialog">
+    <h2 id="scTitle" data-i18n="scene.saveTitle"></h2>
+    <p class="help" data-i18n="scene.saveHelp"></p>
+    <input type="text" id="sceneName" maxlength="40" required autocomplete="off" data-i18n-aria="scene.name">
+    <div class="btnrow end">
+      <button type="button" class="btn" id="sceneCancel" data-i18n="set.cancel"></button>
+      <button type="submit" class="btn primary" data-i18n="scene.save"></button>
+    </div>
+  </form>
 </dialog>
 
 <div class="toast" id="toast" hidden><span id="toastMsg"></span><button id="toastUndo" data-i18n="undo"></button></div>

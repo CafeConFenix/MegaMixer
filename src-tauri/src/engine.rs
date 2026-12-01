@@ -16,8 +16,8 @@ use crate::model::{AppLive, DeviceInfo, Shared, Warning, MIC_KEY, OUT_PREFIX};
 use crate::win::devices::{self, Endpoint};
 use crate::win::policy::PolicyConfig;
 use crate::win::sessions::{self, Session};
-use crate::win::stream::{Route, Source};
-use crate::win::ComGuard;
+use crate::win::stream::{MicFx, Route, Source};
+use crate::win::{icons, ComGuard};
 use crate::SYSTEM_KEY;
 
 pub enum Cmd {
@@ -115,6 +115,8 @@ struct Engine {
     names: HashMap<String, String>,
     applied_policy: HashMap<u32, Option<String>>,
     applied_volume: HashMap<u32, (u32, bool)>,
+    /// Iconos ya buscados (también los que no se encontraron, para no repetir).
+    icons: HashMap<String, Option<String>>,
 }
 
 impl Engine {
@@ -142,6 +144,7 @@ impl Engine {
             names: HashMap::new(),
             applied_policy: HashMap::new(),
             applied_volume: HashMap::new(),
+            icons: HashMap::new(),
         })
     }
 
@@ -237,14 +240,28 @@ impl Engine {
         for (k, (n, _)) in &groups {
             self.names.insert(k.clone(), n.clone());
         }
+        // Iconos de los programas nuevos (una vez por programa).
+        let mut new_icons = Vec::new();
+        for (k, (_, idx)) in &groups {
+            if k == SYSTEM_KEY || self.icons.contains_key(k) {
+                continue;
+            }
+            let icon = idx.iter().find_map(|&i| icons::for_process(self.sessions[i].pid));
+            if let Some(icon) = &icon {
+                new_icons.push((k.clone(), icon.clone()));
+            }
+            self.icons.insert(k.clone(), icon);
+        }
 
         let mut todo: Vec<Todo> = Vec::new();
         let mic_plan;
         let mic_device;
+        let mic_fx;
         let mut save = None;
         {
             let mut m = self.shared.model.lock().unwrap();
             m.outputs = self.outputs.clone();
+            m.icons.extend(new_icons);
             if let Some(inputs) = inputs {
                 m.inputs = inputs;
             }
@@ -366,6 +383,10 @@ impl Engine {
                 outputs: pb.outputs_of(MIC_KEY).into_iter().filter(present).collect(),
             };
             mic_plan = plan_source(&mic_view, &Parking::None, m.cfg.monitor);
+            mic_fx = MicFx {
+                denoise: m.cfg.mic_denoise,
+                gate: m.cfg.mic_gate,
+            };
             mic_device = m
                 .cfg
                 .mic_device
@@ -462,7 +483,7 @@ impl Engine {
                 MIC_KEY.into(),
                 (
                     RouteSpec {
-                        source: Source::Mic(mic_device),
+                        source: Source::Mic(mic_device, mic_fx),
                         outputs: outputs.clone(),
                     },
                     *gain,

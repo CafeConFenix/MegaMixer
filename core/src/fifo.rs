@@ -49,4 +49,15 @@ impl Fifo {
             self.buf.drain(..extra);
         }
     }
+
+    /// Muestra `i` empezando por la más antigua (sin sacarla).
+    pub fn get(&self, i: usize) -> Option<f32> {
+        self.buf.get(i).copied()
+    }
+
+    /// Tira las `n` muestras más antiguas.
+    pub fn discard(&mut self, n: usize) {
+        let n = n.min(self.buf.len());
+        self.buf.drain(..n);
+    }
 }

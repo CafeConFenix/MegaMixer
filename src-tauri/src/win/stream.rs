@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use mega_core::drift::DriftReader;
+use mega_core::dsp::{FrameChunker, NoiseGate};
 use mega_core::fifo::Fifo;
 use mega_core::gain::{apply_gain, peak};
 use windows::core::{implement, IUnknown, Interface, Result, HRESULT, PCWSTR};
@@ -39,8 +41,77 @@ const MAX_SAMPLES: usize = (RATE as usize / 1000) * 250 * CHANNELS;
 pub enum Source {
     /// Audio de un proceso (y sus hijos) mediante "process loopback" (Windows 10 2004+).
     Process(u32),
-    /// Micrófono; `None` = micrófono predeterminado.
-    Mic(Option<String>),
+    /// Micrófono (`None` = el predeterminado) con su procesado.
+    Mic(Option<String>, MicFx),
+}
+
+/// Procesado opcional del micrófono.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MicFx {
+    /// Supresión de ruido con RNNoise (teclado, ventilador, ruido de calle).
+    pub denoise: bool,
+    /// Puerta de ruido: silencio total cuando no hablas.
+    pub gate: bool,
+}
+
+/// Aplica el procesado del micrófono. El micro pasa a mono (los micrófonos lo son).
+struct MicProcessor {
+    denoise: Option<Box<nnnoiseless::DenoiseState<'static>>>,
+    gate: Option<NoiseGate>,
+    chunker: FrameChunker,
+    ready: Vec<f32>,
+    frame_out: Vec<f32>,
+}
+
+impl MicProcessor {
+    fn new(fx: MicFx) -> Option<MicProcessor> {
+        if !fx.denoise && !fx.gate {
+            return None;
+        }
+        Some(MicProcessor {
+            denoise: fx.denoise.then(nnnoiseless::DenoiseState::new),
+            gate: fx.gate.then(|| NoiseGate::new(RATE, 1)),
+            chunker: FrameChunker::new(nnnoiseless::DenoiseState::FRAME_SIZE),
+            ready: Vec::with_capacity(4800),
+            frame_out: vec![0.0; nnnoiseless::DenoiseState::FRAME_SIZE],
+        })
+    }
+
+    /// Recibe un bloque estéreo intercalado y lo devuelve procesado (puede variar de tamaño
+    /// porque el supresor trabaja en bloques de 10 ms).
+    fn process(&mut self, block: &mut Vec<f32>) {
+        let MicProcessor {
+            denoise,
+            gate,
+            chunker,
+            ready,
+            frame_out,
+        } = self;
+        let mono: Vec<f32> = block
+            .chunks(CHANNELS)
+            .map(|f| f.iter().sum::<f32>() / f.len() as f32)
+            .collect();
+        match denoise {
+            Some(d) => chunker.push(&mono, |frame| {
+                // RNNoise espera muestras en la escala de 16 bits.
+                for s in frame.iter_mut() {
+                    *s *= 32_768.0;
+                }
+                d.process_frame(frame_out, frame);
+                ready.extend(frame_out.iter().map(|s| s / 32_768.0));
+            }),
+            None => ready.extend_from_slice(&mono),
+        }
+        if let Some(g) = gate {
+            g.process(ready);
+        }
+        block.clear();
+        for s in ready.drain(..) {
+            for _ in 0..CHANNELS {
+                block.push(s);
+            }
+        }
+    }
 }
 
 pub struct Route {
@@ -169,7 +240,7 @@ fn capture_loop(
             }
             c
         }
-        Source::Mic(id) => {
+        Source::Mic(id, _) => {
             let en = devices::enumerator()?;
             let dev = match id {
                 Some(id) => devices::by_id(&en, id)?,
@@ -195,6 +266,10 @@ fn capture_loop(
     unsafe { client.Start()? };
 
     let mut block: Vec<f32> = Vec::with_capacity(RATE as usize / 10 * CHANNELS);
+    let mut mic_fx = match source {
+        Source::Mic(_, fx) => MicProcessor::new(*fx),
+        Source::Process(_) => None,
+    };
     while !stop.load(Ordering::Relaxed) {
         if !event.wait(100) {
             continue;
@@ -217,6 +292,9 @@ fn capture_loop(
                 block.extend_from_slice(samples);
             }
             unsafe { cap.ReleaseBuffer(frames)? };
+            if let Some(p) = mic_fx.as_mut() {
+                p.process(&mut block);
+            }
 
             apply_gain(&mut block, f32::from_bits(gain.load(Ordering::Relaxed)));
             let p = peak(&block);
@@ -315,6 +393,8 @@ fn render_loop(device_id: &str, fifo: &Mutex<Fifo>, stop: &AtomicBool) -> Result
     let size = unsafe { client.GetBufferSize()? };
     let render: IAudioRenderClient = unsafe { client.GetService()? };
     let mut tmp = vec![0.0f32; size as usize * CHANNELS];
+    // Lee un pelín más deprisa o más despacio para compensar relojes distintos (sin chasquidos).
+    let mut reader = DriftReader::new(CHANNELS, TARGET_SAMPLES);
     unsafe { client.Start()? };
 
     while !stop.load(Ordering::Relaxed) {
@@ -328,11 +408,11 @@ fn render_loop(device_id: &str, fifo: &Mutex<Fifo>, stop: &AtomicBool) -> Result
         }
         let n = frames as usize * CHANNELS;
         if let Ok(mut f) = fifo.lock() {
-            // Si se acumula demasiado (relojes distintos), recorta para no ganar retardo.
-            if f.len() > TARGET_SAMPLES * 3 {
+            // Solo si hay un salto grande (el PC se ha atascado) se recorta de golpe.
+            if f.len() > TARGET_SAMPLES * 6 {
                 f.trim_to(TARGET_SAMPLES);
             }
-            f.pop_into(&mut tmp[..n]);
+            reader.read(&mut f, &mut tmp[..n]);
         }
         unsafe {
             let buf = render.GetBuffer(frames)?;

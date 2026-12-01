@@ -14,14 +14,18 @@ A lightweight per-app audio router and mixer for Windows 11 and Windows 10.
 <p align="center"><img src="docs/media/hero.png" alt="Mega Mixer window: a fader for every app and output, and a patch bay with cables from apps to outputs" width="820"></p>
 
 - Send each app or game to the output you want, or to **2 or 3 outputs at once**.
-- One fader per app, **with boost up to 200%** (handy for Discord when someone talks quietly).
+- One fader per app, **with boost up to 200% (about +12 dB)** (handy for Discord when someone talks quietly). The curve follows your ears: 50% sounds about half as loud.
 - The **microphone** is just another channel: patch it to an output and press *Listen* to monitor yourself.
+- **Microphone noise suppression** (RNNoise) and a **noise gate**, built in and free.
+- **Scenes**: save every cable and volume as *Gaming*, *Streaming*… and switch from the tray or a hotkey.
+- **Global hotkeys** that work inside games: mute, volume up/down, switch scene, show the window.
+- **Compact view** that keeps just the faders, and the real icon of every app.
 - **Patch bay**: drag a cable from an app to an output to connect it; click the cable to remove it.
 - Works with **any sound hardware**: onboard audio, USB headsets, Bluetooth, HDMI/TV, audio interfaces, virtual cables. Plug something in and it shows up; unplug it and its apps fall back to the Windows default output until it returns.
 - **MIDI controllers** of any brand (nanoKONTROL, X-Touch Mini, MIDImix…) can drive faders and mutes with *Learn*.
 - **GoXLR integration** through GoXLR Utility: physical and on-screen faders move together.
 - English and Spanish, following your Windows language (changeable in Settings).
-- Starts with Windows, hidden in the tray, and uses very little CPU and memory (written in Rust).
+- Starts with Windows, hidden in the tray, and uses very little CPU and memory (written in Rust). It tells you when a new version is out.
 
 ## See it in action
 
@@ -85,6 +89,15 @@ Copies have about 20–30 ms of delay. You won't notice it in music, games or vi
 
 A fader at the top equals 100% (use the on-screen fader for boost). On Windows a MIDI port can only be open in one program at a time, so Mega Mixer only opens your controllers while you have assignments or are learning one; otherwise they stay free for your DAW.
 
+## Scenes and hotkeys
+
+- **Scenes:** set things up the way you like, then *Scenes* → *Save current as scene…*. A scene stores cables, volumes, mutes and the mic monitor. Apply it from the *Scenes* button, the tray menu or a hotkey.
+- **Hotkeys:** Settings → *Hotkeys*. Choose the action and the target, press **Record** and press the combination (it needs Ctrl, Alt, Shift or Win, or an F key). They work in all of Windows, including fullscreen games.
+
+## Microphone: noise suppression and gate
+
+Settings → *Microphone* → *Noise suppression* removes keyboard, fan and background noise with RNNoise; *Noise gate* silences the mic between words. They apply to the mic as Mega Mixer routes it: to your monitor and to whatever output you patch it to. To use the clean mic in Discord or OBS, patch the microphone to a virtual cable **other than the parking one** (for example VB-Cable's *CABLE-A*, or VoiceMeeter) and pick that cable's output as the microphone in Discord.
+
 ## GoXLR
 
 You need **GoXLR Utility** running (<https://github.com/GoXLR-on-Linux/goxlr-utility>). Mega Mixer connects to it automatically (`localhost:14564`) and retries every 5 seconds. Without a GoXLR this section simply does nothing.
@@ -96,6 +109,8 @@ You need **GoXLR Utility** running (<https://github.com/GoXLR-on-Linux/goxlr-uti
 
 - **An app has no sound** after force-closing or uninstalling Mega Mixer: tray menu → *Reset Windows outputs*, or Windows Settings → System → Sound → Volume mixer → *Reset*.
 - **"Couldn't copy audio"**: another app may be using that output in exclusive mode (some games and DAWs do). Turn off *Allow applications to take exclusive control* in the device's Windows sound properties.
+- **Reporting a bug:** Settings → *Copy diagnostics*, then *Report a problem* and paste it. It includes the version, Windows build, devices and recent log lines, and nothing personal.
+- **Windows SmartScreen** says "Windows protected your PC": the installer isn't code-signed yet. Click *More info* → *Run anyway*. See [docs/code-signing.md](docs/code-signing.md).
 - **Log:** `%APPDATA%\MegaMixer\mega-mixer.log`
 - **Saved settings:** `%APPDATA%\MegaMixer\config.json` (delete it to start from scratch).
 
@@ -118,15 +133,15 @@ For each app the engine picks the cheapest way:
 
 ## Translating
 
-All interface text lives in `ui/i18n.js`. Copy the `en` block, change its key (for example `fr`) and translate the values; it will appear in Settings → Language. The three tray menu items are in `tray_texts` in `src-tauri/src/main.rs`.
+All interface text lives in `ui/i18n.js`. Copy the `en` block, change its key (for example `fr`) and translate the values; it will appear in Settings → Language. The tray menu items are in `tray_texts` in `src-tauri/src/main.rs`.
 
 ## Building
 
 GitHub Actions does it on every push to `main` (`.github/workflows/build.yml`), producing x64 and ARM64 installers. To publish a release, push a tag:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.1.1
+git push origin v0.1.1
 ```
 
 Locally (you need Rust and Node.js):

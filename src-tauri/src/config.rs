@@ -60,6 +60,46 @@ impl MidiBinding {
     }
 }
 
+/// Una escena guarda cables, volúmenes y silencios para cambiar de golpe ("Jugando", "Directo"...).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct Scene {
+    pub name: String,
+    pub links: Vec<(String, String)>,
+    pub volumes: BTreeMap<String, u16>,
+    pub mutes: BTreeSet<String>,
+    pub monitor: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum HotkeyAction {
+    /// Silenciar / activar una fuente o salida.
+    ToggleMute {
+        target: String,
+    },
+    VolumeUp {
+        target: String,
+    },
+    VolumeDown {
+        target: String,
+    },
+    /// Cambiar a una escena por su nombre.
+    Scene {
+        name: String,
+    },
+    /// Enseñar / esconder la ventana.
+    ToggleWindow,
+}
+
+/// Atajo de teclado global (funciona aunque la ventana esté escondida o haya un juego delante).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Hotkey {
+    /// Formato "Ctrl+Alt+KeyM" (nombres de tecla de la web: KeyM, Digit1, F5, ArrowUp...).
+    pub keys: String,
+    pub action: HotkeyAction,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -81,6 +121,16 @@ pub struct Config {
     pub language: Option<String>,
     pub midi_enabled: bool,
     pub midi_bindings: Vec<MidiBinding>,
+    pub scenes: Vec<Scene>,
+    pub hotkeys: Vec<Hotkey>,
+    /// Supresión de ruido del micrófono (en las salidas a las que se conecta).
+    pub mic_denoise: bool,
+    /// Puerta de ruido del micrófono.
+    pub mic_gate: bool,
+    /// Vista compacta: solo los faders.
+    pub compact: bool,
+    /// Buscar versiones nuevas en GitHub al arrancar.
+    pub check_updates: bool,
 }
 
 impl Default for Config {
@@ -101,6 +151,12 @@ impl Default for Config {
             language: None,
             midi_enabled: true,
             midi_bindings: Vec::new(),
+            scenes: Vec::new(),
+            hotkeys: Vec::new(),
+            mic_denoise: false,
+            mic_gate: false,
+            compact: false,
+            check_updates: true,
         }
     }
 }
@@ -112,6 +168,38 @@ impl Config {
 
     pub fn muted(&self, key: &str) -> bool {
         self.mutes.contains(key)
+    }
+
+    /// Guarda el estado actual como escena (si ya existe con ese nombre, la reemplaza).
+    pub fn save_scene(&mut self, name: &str) {
+        let scene = Scene {
+            name: name.to_string(),
+            links: self.links.clone(),
+            volumes: self.volumes.clone(),
+            mutes: self.mutes.clone(),
+            monitor: self.monitor,
+        };
+        match self.scenes.iter_mut().find(|s| s.name == name) {
+            Some(s) => *s = scene,
+            None => self.scenes.push(scene),
+        }
+    }
+
+    /// Aplica una escena. Las salidas que use pasan a estar visibles.
+    pub fn apply_scene(&mut self, name: &str) -> bool {
+        let Some(s) = self.scenes.iter().find(|s| s.name == name).cloned() else {
+            return false;
+        };
+        self.links = s.links;
+        self.volumes = s.volumes;
+        self.mutes = s.mutes;
+        self.monitor = s.monitor;
+        for (_, o) in &self.links {
+            if !self.visible_outputs.contains(o) {
+                self.visible_outputs.push(o.clone());
+            }
+        }
+        true
     }
 
     fn path() -> PathBuf {

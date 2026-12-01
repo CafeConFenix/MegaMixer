@@ -164,3 +164,39 @@ dialog::backdrop{background:#000a}
 .strip-name{flex-direction:column;height:46px;gap:4px}
 .strip-name>span:not(.appicon){display:block;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;text-align:center}
 .warn:empty{display:none}
+/* 0.1.1 */
+.tbtn.wide{width:auto;display:flex;gap:6px;padding:0 12px;font:inherit;font-size:13px}
+.tbtn[aria-pressed="true"]{border-color:var(--out-a);color:var(--out-a)}
+.appicon img{width:100%;height:100%;object-fit:contain;display:block}
+.appicon.img{background:none!important}
+.node .big img{width:28px;height:28px;object-fit:contain}
+.node .big.img{background:none!important}
+/* vista compacta: solo faders */
+body.compact .bar,body.compact .bay{display:none}
+body.compact .win{gap:10px;padding-top:10px}
+body.compact .strip{flex-basis:86px;width:86px;padding:10px 8px;gap:6px}
+body.compact .strip-sub{display:none}
+body.compact .fwrap{height:190px}
+/* atajos */
+.hk-add{display:grid;grid-template-columns:1fr 1fr auto;gap:8px}
+.midi-list li.err code{color:var(--danger)}
+.midi-list li .why{grid-column:1/-1;color:var(--danger);font-size:12px;font-style:normal}
+kbd{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:12px;background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;color:var(--fg)}
+/* diálogos pequeños */
+dialog.small{width:min(460px,calc(100% - 32px))}
+.dlg input[type=text]{width:100%;background:var(--panel-2);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:9px 11px;font:inherit}
+.dlg input[type=text]:focus{outline:2px solid var(--out-a);outline-offset:1px}
+.btnrow.end{justify-content:flex-end}
+.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:14px}
+.steps li{padding-left:4px}
+.steps b{display:block;margin-bottom:3px}
+.steps span{color:var(--muted);font-size:13px;line-height:1.45}
+.steps .btnrow{margin-top:8px}
+/* aviso de versión nueva */
+.warn p.update{border-color:color-mix(in srgb,var(--out-d) 50%,var(--line));background:color-mix(in srgb,var(--out-d) 10%,var(--panel))}
+.warn p .acts{display:flex;gap:8px;flex-shrink:0}
+@media (max-width:520px){.hk-add{grid-template-columns:1fr}}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+.menu .menu-empty{margin:0;padding:8px 12px;color:var(--muted);font-size:13px}
+.midi-list li.scene{grid-template-columns:1fr auto auto}
+.midi-list li code kbd+kbd{margin-left:0}

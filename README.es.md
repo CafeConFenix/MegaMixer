@@ -14,14 +14,18 @@ Enrutador y mezclador de audio por programa, ligero, para Windows 11 y Windows 1
 <p align="center"><img src="docs/media/hero.es.png" alt="Ventana de Mega Mixer: un fader por programa y por salida, y un patch bay con cables de los programas a las salidas" width="820"></p>
 
 - Manda el sonido de cada programa o juego a la salida que quieras, o a **2 o 3 salidas a la vez**.
-- Un fader por programa, **con boost hasta el 200 %** (por ejemplo, para Discord cuando alguien habla bajito).
+- Un fader por programa, **con boost hasta el 200 % (unos +12 dB)** (por ejemplo, para Discord cuando alguien habla bajito). La curva sigue a tu oído: 50 % suena más o menos a la mitad.
 - El **micrófono** es un canal más: lo conectas a una salida y pulsas *Escuchar* para monitorizarte.
+- **Supresión de ruido del micrófono** (RNNoise) y **puerta de ruido**, incluidas y gratis.
+- **Escenas**: guarda todos los cables y volúmenes como *Jugando*, *Directo*… y cambia desde la bandeja o con un atajo.
+- **Atajos de teclado globales** que funcionan dentro de los juegos: silenciar, subir/bajar volumen, cambiar de escena, mostrar la ventana.
+- **Vista compacta** con solo los faders, y el icono real de cada programa.
 - **Patch bay**: arrastra un cable de un programa a una salida para conectarlo y pulsa el cable para quitarlo.
 - Funciona con **cualquier tarjeta o dispositivo de sonido**: audio de la placa, cascos USB, Bluetooth, HDMI/TV, interfaces de audio, cables virtuales. Enchufas algo y aparece; lo desenchufas y sus programas pasan a la salida predeterminada de Windows hasta que vuelva.
 - **Controladores MIDI** de cualquier marca (nanoKONTROL, X-Touch Mini, MIDImix…) para manejar faders y silencios con *Aprender*.
 - **Integración con la GoXLR** a través de GoXLR Utility: los faders físicos y los de la pantalla se mueven a la vez.
 - En español e inglés, según el idioma de Windows (se puede cambiar en Ajustes).
-- Arranca con Windows, escondido en la bandeja, y gasta muy poco (está hecho en Rust).
+- Arranca con Windows, escondido en la bandeja, y gasta muy poco (está hecho en Rust). Te avisa cuando sale una versión nueva.
 
 ## Así funciona
 
@@ -85,6 +89,15 @@ Las copias tienen unos 20–30 ms de retardo. No se nota en música, juegos ni v
 
 Un fader al máximo equivale a 100 % (para el boost, usa el fader de la pantalla). En Windows un puerto MIDI solo lo puede tener abierto un programa a la vez, así que Mega Mixer solo abre tus controladores cuando tienes asignaciones o estás aprendiendo una; si no, quedan libres para tu DAW.
 
+## Escenas y atajos
+
+- **Escenas:** déjalo todo como te guste y pulsa *Escenas* → *Guardar la actual como escena…*. Una escena guarda cables, volúmenes, silencios y la escucha del micro. Actívala desde el botón *Escenas*, el menú de la bandeja o un atajo.
+- **Atajos:** Ajustes → *Atajos de teclado*. Elige la acción y el destino, pulsa **Grabar** y pulsa la combinación (necesita Ctrl, Alt, Mayús o Win, o una tecla F). Funcionan en todo Windows, también en juegos a pantalla completa.
+
+## Micrófono: supresión de ruido y puerta
+
+Ajustes → *Micrófono* → *Supresión de ruido* quita teclado, ventilador y ruido de fondo con RNNoise; *Puerta de ruido* silencia el micro entre palabras. Se aplican al micro tal como lo enruta Mega Mixer: a tu escucha y a la salida a la que lo conectes. Para usar el micro limpio en Discord u OBS, conecta el micrófono a un cable virtual **distinto del de aparcamiento** (por ejemplo *CABLE-A* de VB-Audio, o VoiceMeeter) y elige la salida de ese cable como micrófono en Discord.
+
 ## GoXLR
 
 Necesitas **GoXLR Utility** abierta (<https://github.com/GoXLR-on-Linux/goxlr-utility>). Mega Mixer se conecta sola a ella (`localhost:14564`) y reintenta cada 5 segundos. Sin GoXLR, esta parte simplemente no hace nada.
@@ -96,6 +109,8 @@ Necesitas **GoXLR Utility** abierta (<https://github.com/GoXLR-on-Linux/goxlr-ut
 
 - **Un programa se ha quedado sin sonido** después de cerrar Mega Mixer a la fuerza o desinstalarlo: menú de la bandeja → *Restablecer salidas de Windows*, o Configuración de Windows → Sistema → Sonido → Mezclador de volumen → *Restablecer*.
 - **"No se pudo copiar el audio"**: puede que otro programa use esa salida en modo exclusivo (algunos juegos y DAW lo hacen). Desactiva *Permitir que las aplicaciones tomen el control exclusivo* en las propiedades de sonido de ese dispositivo en Windows.
+- **Avisar de un fallo:** Ajustes → *Copiar diagnóstico*, luego *Avisar de un problema* y pégalo. Incluye versión, compilación de Windows, dispositivos y las últimas líneas del registro, nada personal.
+- **SmartScreen dice "Windows protegió su PC"**: el instalador aún no está firmado. Pulsa *Más información* → *Ejecutar de todas formas*. Más en [docs/code-signing.md](docs/code-signing.md).
 - **Registro de errores:** `%APPDATA%\MegaMixer\mega-mixer.log`
 - **Ajustes guardados:** `%APPDATA%\MegaMixer\config.json` (si lo borras, Mega Mixer empieza de cero).
 
@@ -118,15 +133,15 @@ Para cada programa, el motor elige la forma más barata:
 
 ## Traducir
 
-Todos los textos de la interfaz están en `ui/i18n.js`. Copia el bloque `en`, cambia la clave (por ejemplo `fr`) y traduce los valores; aparecerá en Ajustes → Idioma. Los tres textos del menú de la bandeja están en `tray_texts`, en `src-tauri/src/main.rs`.
+Todos los textos de la interfaz están en `ui/i18n.js`. Copia el bloque `en`, cambia la clave (por ejemplo `fr`) y traduce los valores; aparecerá en Ajustes → Idioma. Los textos del menú de la bandeja están en `tray_texts`, en `src-tauri/src/main.rs`.
 
 ## Compilar
 
 Lo hace GitHub Actions solo en cada subida a `main` (`.github/workflows/build.yml`) y genera instaladores x64 y ARM64. Para publicar una versión, crea una etiqueta:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.1.1
+git push origin v0.1.1
 ```
 
 En tu PC (necesitas Rust y Node.js):

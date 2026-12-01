@@ -73,7 +73,7 @@ fn muted_app_is_silent() {
 fn single_output_without_boost_is_direct() {
     assert_eq!(
         plan_source(&app(&["a"], 70), &Parking::None, true),
-        Plan::Direct { output: "a".into(), volume: 0.70 }
+        Plan::Direct { output: "a".into(), volume: fader_to_gain(70) }
     );
 }
 
@@ -82,7 +82,7 @@ fn boost_with_parking_device_uses_engine() {
     let p = Parking::Device("park".into());
     assert_eq!(
         plan_source(&app(&["a"], 150), &p, true),
-        Plan::Engine { outputs: vec!["a".into()], gain: 1.5, park: p.clone() }
+        Plan::Engine { outputs: vec!["a".into()], gain: fader_to_gain(150), park: p.clone() }
     );
 }
 
@@ -99,7 +99,7 @@ fn several_outputs_with_parking_use_engine_for_all() {
 fn several_outputs_without_parking_is_hybrid_and_caps_primary() {
     assert_eq!(
         plan_source(&app(&["a", "b", "c"], 150), &Parking::None, true),
-        Plan::Hybrid { primary: "a".into(), primary_volume: 1.0, extra: vec!["b".into(), "c".into()], gain: 1.5 }
+        Plan::Hybrid { primary: "a".into(), primary_volume: 1.0, extra: vec!["b".into(), "c".into()], gain: fader_to_gain(150) }
     );
 }
 
@@ -118,19 +118,11 @@ fn mic_follows_monitor_switch() {
     assert_eq!(plan_source(&mic, &Parking::None, false), Plan::Silent);
     assert_eq!(
         plan_source(&mic, &Parking::None, true),
-        Plan::Engine { outputs: vec!["a".into()], gain: 1.2, park: Parking::None }
+        Plan::Engine { outputs: vec!["a".into()], gain: fader_to_gain(120), park: Parking::None }
     );
 }
 
 // ---------- gain ----------
-#[test]
-fn fader_maps_linearly_and_clamps() {
-    assert_eq!(fader_to_gain(0), 0.0);
-    assert_eq!(fader_to_gain(100), 1.0);
-    assert_eq!(fader_to_gain(200), 2.0);
-    assert_eq!(fader_to_gain(500), 2.0);
-}
-
 #[test]
 fn limiter_is_transparent_below_knee_and_bounded_above() {
     assert_eq!(soft_limit(0.5), 0.5);

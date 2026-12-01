@@ -3,7 +3,7 @@
   "private": true,
   "description": "Lightweight per-app audio router and mixer for Windows",
   "license": "MIT",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

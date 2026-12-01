@@ -20,12 +20,14 @@ use std::time::Duration;
 
 use mega_core::goxlr::{pct_to_vol255, vol255_to_pct};
 use mega_core::midi::{value_to_pct, ButtonEdge, MidiControl, MidiEvent, MidiKind};
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_opener::OpenerExt;
 
-use config::{Binding, Config, MidiAction, MidiBinding, MidiKindCfg, ParkingCfg};
+use config::{Binding, Config, Hotkey, HotkeyAction, MidiAction, MidiBinding, MidiKindCfg, ParkingCfg};
 use model::{GoxlrLive, LearnRequest, Model, Shared, Snapshot, OUT_PREFIX};
 
 pub const SYSTEM_KEY: &str = "app:#system";
@@ -57,10 +59,87 @@ fn windows_language() -> String {
 }
 
 /// Textos del menú de la bandeja (el resto de la interfaz se traduce en `ui/app.js`).
-fn tray_texts(lang: &str) -> [&'static str; 3] {
+struct TrayTexts {
+    show: &'static str,
+    compact: &'static str,
+    full: &'static str,
+    scenes: &'static str,
+    reset: &'static str,
+    quit: &'static str,
+}
+
+fn tray_texts(lang: &str) -> TrayTexts {
     match lang {
-        "es" => ["Abrir Mega Mixer", "Restablecer salidas de Windows", "Salir"],
-        _ => ["Open Mega Mixer", "Reset Windows outputs", "Quit"],
+        "es" => TrayTexts {
+            show: "Abrir Mega Mixer",
+            compact: "Vista compacta",
+            full: "Vista completa",
+            scenes: "Escenas",
+            reset: "Restablecer salidas de Windows",
+            quit: "Salir",
+        },
+        _ => TrayTexts {
+            show: "Open Mega Mixer",
+            compact: "Compact view",
+            full: "Full view",
+            scenes: "Scenes",
+            reset: "Reset Windows outputs",
+            quit: "Quit",
+        },
+    }
+}
+
+/// Construye (o reconstruye) el menú de la bandeja con las escenas actuales.
+fn build_tray_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let (lang, scenes, compact) = {
+        let st = app.state::<AppState>();
+        let m = st.model();
+        (
+            m.cfg.language.clone().unwrap_or_else(|| m.system_language.clone()),
+            m.cfg.scenes.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
+            m.cfg.compact,
+        )
+    };
+    let t = tray_texts(&lang);
+    let show = MenuItem::with_id(app, "show", t.show, true, None::<&str>)?;
+    let view = MenuItem::with_id(
+        app,
+        "compact",
+        if compact { t.full } else { t.compact },
+        true,
+        None::<&str>,
+    )?;
+    let reset = MenuItem::with_id(app, "reset", t.reset, true, None::<&str>)?;
+    let exit = MenuItem::with_id(app, "quit", t.quit, true, None::<&str>)?;
+    let sep1 = PredefinedMenuItem::separator(app)?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(app, &[&show, &view])?;
+    if !scenes.is_empty() {
+        let items: Vec<MenuItem<Wry>> = scenes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| MenuItem::with_id(app, format!("scene:{i}"), n, true, None::<&str>))
+            .collect::<tauri::Result<_>>()?;
+        let refs: Vec<&dyn tauri::menu::IsMenuItem<Wry>> =
+            items.iter().map(|i| i as &dyn tauri::menu::IsMenuItem<Wry>).collect();
+        let sub = Submenu::with_items(app, t.scenes, true, &refs)?;
+        menu.append(&sub)?;
+    }
+    menu.append(&sep1)?;
+    menu.append(&reset)?;
+    menu.append(&sep2)?;
+    menu.append(&exit)?;
+    Ok(menu)
+}
+
+fn rebuild_tray(app: &AppHandle) {
+    if let Some(tray) = app.tray_by_id("main") {
+        match build_tray_menu(app) {
+            Ok(menu) => {
+                let _ = tray.set_menu(Some(menu));
+            }
+            Err(e) => log(&format!("menú de la bandeja: {e}")),
+        }
     }
 }
 
@@ -74,7 +153,8 @@ struct AppState {
     /// Si hay que tener abiertos los controladores MIDI.
     midi_wanted: Arc<AtomicBool>,
     midi_buttons: Mutex<HashMap<MidiControl, ButtonEdge>>,
-    tray_items: Mutex<Vec<MenuItem<Wry>>>,
+    /// Atajo registrado (id) → qué hace.
+    hotkeys: Mutex<Vec<(u32, HotkeyAction)>>,
     last_snapshot: Mutex<Option<Snapshot>>,
 }
 
@@ -114,12 +194,6 @@ impl AppState {
     fn update_midi_wanted(&self, m: &Model) {
         let want = m.cfg.midi_enabled && (!m.cfg.midi_bindings.is_empty() || m.midi.learning.is_some());
         self.midi_wanted.store(want, Ordering::Relaxed);
-    }
-
-    fn set_tray_language(&self, lang: &str) {
-        for (item, text) in self.tray_items.lock().unwrap().iter().zip(tray_texts(lang)) {
-            let _ = item.set_text(text);
-        }
     }
 }
 
@@ -275,10 +349,237 @@ fn set_mic_device(app: AppHandle, id: Option<String>) {
 }
 
 #[tauri::command]
-fn set_language(app: AppHandle, st: State<AppState>, lang: Option<String>) {
-    let effective = lang.clone().unwrap_or_else(|| st.model().system_language.clone());
-    st.set_tray_language(&effective);
+fn set_language(app: AppHandle, lang: Option<String>) {
     with_model(&app, |m, _| m.cfg.language = lang);
+    rebuild_tray(&app);
+}
+
+// ---------- escenas ----------
+
+#[tauri::command]
+fn save_scene(app: AppHandle, name: String) {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return;
+    }
+    with_model(&app, |m, _| m.cfg.save_scene(&name));
+    rebuild_tray(&app);
+}
+
+#[tauri::command]
+fn apply_scene(app: AppHandle, name: String) {
+    with_model(&app, |m, _| {
+        m.cfg.apply_scene(&name);
+    });
+}
+
+#[tauri::command]
+fn delete_scene(app: AppHandle, name: String) {
+    with_model(&app, |m, _| m.cfg.scenes.retain(|s| s.name != name));
+    rebuild_tray(&app);
+}
+
+// ---------- atajos de teclado globales ----------
+
+#[tauri::command]
+fn set_hotkeys(app: AppHandle, hotkeys: Vec<Hotkey>) {
+    with_model(&app, |m, _| m.cfg.hotkeys = hotkeys);
+    register_hotkeys(&app);
+    emit_state(&app, false);
+}
+
+/// Registra en Windows los atajos guardados. Los que ya usa otro programa se marcan como error.
+fn register_hotkeys(app: &AppHandle) {
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    let st = app.state::<AppState>();
+    let hotkeys = st.model().cfg.hotkeys.clone();
+    let mut map = Vec::new();
+    let mut errors = Vec::new();
+    for hk in hotkeys {
+        match hk.keys.parse::<Shortcut>() {
+            Ok(sc) => match gs.register(sc) {
+                Ok(()) => map.push((sc.id(), hk.action)),
+                Err(e) => {
+                    log(&format!("atajo {}: {e}", hk.keys));
+                    errors.push(hk.keys);
+                }
+            },
+            Err(_) => errors.push(hk.keys),
+        }
+    }
+    *st.hotkeys.lock().unwrap() = map;
+    st.model().hotkey_errors = errors;
+}
+
+const HOTKEY_STEP: u16 = 5;
+
+fn on_hotkey(app: &AppHandle, id: u32) {
+    let st = app.state::<AppState>();
+    let action = st
+        .hotkeys
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(i, _)| *i == id)
+        .map(|(_, a)| a.clone());
+    let Some(action) = action else { return };
+    match action {
+        HotkeyAction::ToggleWindow => {
+            if main_visible(app) {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            } else {
+                show_main(app);
+            }
+        }
+        HotkeyAction::Scene { name } => with_model(app, |m, _| {
+            m.cfg.apply_scene(&name);
+        }),
+        HotkeyAction::ToggleMute { target } => with_model(app, |m, fx| {
+            let now = !m.is_muted(&target);
+            apply_mute(m, &target, now, fx);
+        }),
+        HotkeyAction::VolumeUp { target } => with_model(app, |m, fx| {
+            let max = if target.starts_with(OUT_PREFIX) {
+                100
+            } else {
+                mega_core::gain::MAX_FADER
+            };
+            let v = (m.current_volume(&target) + HOTKEY_STEP).min(max);
+            apply_volume(m, &target, v, fx);
+        }),
+        HotkeyAction::VolumeDown { target } => with_model(app, |m, fx| {
+            let v = m.current_volume(&target).saturating_sub(HOTKEY_STEP);
+            apply_volume(m, &target, v, fx);
+        }),
+    }
+}
+
+// ---------- micrófono, vista, actualizaciones, diagnóstico ----------
+
+#[tauri::command]
+fn set_mic_fx(app: AppHandle, denoise: bool, gate: bool) {
+    with_model(&app, |m, _| {
+        m.cfg.mic_denoise = denoise;
+        m.cfg.mic_gate = gate;
+    });
+}
+
+const FULL_SIZE: (f64, f64) = (1120.0, 940.0);
+const COMPACT_HEIGHT: f64 = 470.0;
+
+fn apply_window_size(app: &AppHandle, compact: bool) {
+    if let Some(w) = app.get_webview_window("main") {
+        let width = w
+            .inner_size()
+            .ok()
+            .zip(w.scale_factor().ok())
+            .map(|(s, f)| s.width as f64 / f)
+            .unwrap_or(FULL_SIZE.0);
+        let height = if compact { COMPACT_HEIGHT } else { FULL_SIZE.1 };
+        let _ = w.set_size(tauri::LogicalSize::new(width, height));
+    }
+}
+
+#[tauri::command]
+fn set_compact(app: AppHandle, on: bool) {
+    with_model(&app, |m, _| m.cfg.compact = on);
+    apply_window_size(&app, on);
+    rebuild_tray(&app);
+}
+
+#[tauri::command]
+fn set_check_updates(app: AppHandle, on: bool) {
+    with_model(&app, |m, _| m.cfg.check_updates = on);
+}
+
+/// Abre una página en el navegador (solo enlaces https).
+#[tauri::command]
+fn open_url(app: AppHandle, url: String) {
+    if url.starts_with("https://") {
+        if let Err(e) = app.opener().open_url(url, None::<&str>) {
+            log(&format!("abrir enlace: {e}"));
+        }
+    }
+}
+
+/// Informe para pegar en un issue de GitHub: versión, Windows, dispositivos, ajustes y registro.
+#[tauri::command]
+fn get_diagnostics(st: State<AppState>) -> String {
+    use std::fmt::Write as _;
+    let m = st.model();
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "Mega Mixer {} ({})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::ARCH
+    );
+    let _ = writeln!(s, "{}", win::info::windows_version());
+    let _ = writeln!(
+        s,
+        "Language: {} (Windows: {})",
+        m.cfg.language.as_deref().unwrap_or("auto"),
+        m.system_language
+    );
+    let _ = writeln!(s, "\nOutputs:");
+    for d in &m.outputs {
+        let _ = writeln!(s, "- {}{}", d.name, if d.is_default { " [default]" } else { "" });
+    }
+    let _ = writeln!(s, "\nInputs:");
+    for d in &m.inputs {
+        let _ = writeln!(s, "- {}{}", d.name, if d.is_default { " [default]" } else { "" });
+    }
+    let parking = match &m.cfg.parking {
+        ParkingCfg::None => "none".to_string(),
+        ParkingCfg::MuteSession => "mute_session".to_string(),
+        ParkingCfg::Device(id) => format!("device: {}", m.output_name(id).unwrap_or_else(|| id.clone())),
+    };
+    let _ = writeln!(s, "\nParking: {parking}");
+    let _ = writeln!(
+        s,
+        "Apps: {} · Cables: {} · Mic monitor: {} · Denoise: {} · Gate: {}",
+        m.apps.len(),
+        m.cfg.links.len(),
+        m.cfg.monitor,
+        m.cfg.mic_denoise,
+        m.cfg.mic_gate
+    );
+    let _ = writeln!(
+        s,
+        "GoXLR: {} · MIDI: {} ({} ports, {} bindings) · Hotkeys: {} · Scenes: {}",
+        if m.goxlr.connected {
+            "connected"
+        } else {
+            "not connected"
+        },
+        m.cfg.midi_enabled,
+        m.midi.ports.len(),
+        m.cfg.midi_bindings.len(),
+        m.cfg.hotkeys.len(),
+        m.cfg.scenes.len()
+    );
+    let codes: Vec<&str> = m.warnings.iter().map(|w| w.code).collect();
+    let _ = writeln!(
+        s,
+        "Warnings: {}",
+        if codes.is_empty() {
+            "none".into()
+        } else {
+            codes.join(", ")
+        }
+    );
+    drop(m);
+    let log = std::fs::read_to_string(config::log_path()).unwrap_or_default();
+    let lines: Vec<&str> = log.lines().collect();
+    let tail = &lines[lines.len().saturating_sub(40)..];
+    let _ = writeln!(s, "\nLog (last {} lines):", tail.len());
+    for l in tail {
+        let _ = writeln!(s, "{l}");
+    }
+    s
 }
 
 #[tauri::command]
@@ -496,6 +797,16 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        on_hotkey(app, shortcut.id());
+                    }
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),
@@ -507,7 +818,7 @@ fn main() {
             midi: Mutex::new(None),
             midi_wanted: Arc::new(AtomicBool::new(false)),
             midi_buttons: Mutex::new(HashMap::new()),
-            tray_items: Mutex::new(Vec::new()),
+            hotkeys: Mutex::new(Vec::new()),
             last_snapshot: Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![
@@ -529,6 +840,15 @@ fn main() {
             midi_learn,
             midi_cancel_learn,
             midi_remove_binding,
+            save_scene,
+            apply_scene,
+            delete_scene,
+            set_hotkeys,
+            set_mic_fx,
+            set_compact,
+            set_check_updates,
+            open_url,
+            get_diagnostics,
             reset_windows_routing,
             quit
         ])
@@ -541,15 +861,12 @@ fn main() {
             if first_run {
                 let _ = launcher.enable();
             }
-            let (start_minimized, lang) = {
+            let (start_minimized, compact) = {
                 let mut m = shared.model.lock().unwrap();
                 m.autostart = launcher.is_enabled().unwrap_or(false);
                 m.cfg_dirty = true;
                 st.update_midi_wanted(&m);
-                (
-                    m.cfg.start_minimized,
-                    m.cfg.language.clone().unwrap_or(system_language.clone()),
-                )
+                (m.cfg.start_minimized, m.cfg.compact)
             };
 
             // Motor de audio.
@@ -573,14 +890,11 @@ fn main() {
             let midi_handler: midi::Handler = Arc::new(move |ev| on_midi(&h, ev));
             *st.midi.lock().unwrap() = Some(midi::spawn(st.midi_wanted.clone(), midi_handler));
 
+            // Atajos de teclado globales.
+            register_hotkeys(&handle);
+
             // Bandeja del sistema.
-            let [t_show, t_reset, t_quit] = tray_texts(&lang);
-            let show = MenuItem::with_id(app, "show", t_show, true, None::<&str>)?;
-            let reset = MenuItem::with_id(app, "reset", t_reset, true, None::<&str>)?;
-            let exit = MenuItem::with_id(app, "quit", t_quit, true, None::<&str>)?;
-            let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&show, &reset, &sep, &exit])?;
-            *st.tray_items.lock().unwrap() = vec![show.clone(), reset.clone(), exit.clone()];
+            let menu = build_tray_menu(&handle)?;
             #[allow(deprecated)]
             TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().cloned().expect("icono"))
@@ -589,9 +903,27 @@ fn main() {
                 .menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id().as_ref() {
                     "show" => show_main(app),
+                    "compact" => {
+                        let now = !app.state::<AppState>().model().cfg.compact;
+                        set_compact(app.clone(), now);
+                        show_main(app);
+                    }
                     "reset" => app.state::<AppState>().engine(engine::Cmd::ResetWindowsRouting),
                     "quit" => quit_app(app),
-                    _ => {}
+                    id => {
+                        if let Some(i) = id.strip_prefix("scene:").and_then(|i| i.parse::<usize>().ok()) {
+                            let name = app
+                                .state::<AppState>()
+                                .model()
+                                .cfg
+                                .scenes
+                                .get(i)
+                                .map(|s| s.name.clone());
+                            if let Some(name) = name {
+                                apply_scene(app.clone(), name);
+                            }
+                        }
+                    }
                 })
                 .on_tray_icon_event(|tray, e| {
                     if let TrayIconEvent::Click {
@@ -605,6 +937,9 @@ fn main() {
                 })
                 .build(app)?;
 
+            if compact {
+                apply_window_size(&handle, true);
+            }
             let launched_by_windows = std::env::args().any(|a| a == "--minimized");
             if !(launched_by_windows && start_minimized) {
                 show_main(&handle);

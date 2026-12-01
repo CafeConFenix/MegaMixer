@@ -1,5 +1,7 @@
 //! Todo lo que habla con el audio de Windows (WASAPI y la política de audio por programa).
 pub mod devices;
+pub mod icons;
+pub mod info;
 pub mod policy;
 pub mod sessions;
 pub mod stream;

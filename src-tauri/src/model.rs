@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use mega_core::goxlr::{channel_for_device, ALL_CHANNELS};
 use mega_core::patchbay::{LinkError, PatchBay};
 
-use crate::config::{Binding, Config, MidiAction, MidiBinding, ParkingCfg};
+use crate::config::{Binding, Config, Hotkey, MidiAction, MidiBinding, ParkingCfg};
 
 pub const MIC_KEY: &str = "mic";
 pub const OUT_PREFIX: &str = "out:";
@@ -90,6 +90,10 @@ pub struct Model {
     pub system_language: String,
     /// Hay cambios de configuración pendientes de guardar.
     pub cfg_dirty: bool,
+    /// Icono de cada programa como `data:image/png;base64,...`.
+    pub icons: BTreeMap<String, String>,
+    /// Atajos que Windows no ha dejado registrar (ya los usa otro programa).
+    pub hotkey_errors: Vec<String>,
 }
 
 pub struct Shared {
@@ -160,6 +164,17 @@ impl Model {
         }
     }
 
+    /// Volumen actual de una fuente (0..=200) o salida (0..=100).
+    pub fn current_volume(&self, target: &str) -> u16 {
+        match target.strip_prefix(OUT_PREFIX) {
+            Some(id) => match self.goxlr_channel_of(id).and_then(|ch| self.goxlr.volumes.get(ch)) {
+                Some(v) => *v,
+                None => self.out_levels.get(id).map(|l| l.0).unwrap_or(100),
+            },
+            None => self.cfg.volume(target),
+        }
+    }
+
     /// Hay micrófono (o el usuario ya tenía cables del micrófono y puede volver a enchufarlo).
     pub fn show_mic(&self) -> bool {
         !self.inputs.is_empty() || self.patchbay().has_any(MIC_KEY)
@@ -183,6 +198,7 @@ impl Model {
                     vol: self.cfg.volume(&a.key),
                     max: mega_core::gain::MAX_FADER,
                     mute: self.cfg.muted(&a.key),
+                    icon: self.icons.get(&a.key).cloned(),
                 }
             })
             .collect();
@@ -199,6 +215,7 @@ impl Model {
                 vol: self.cfg.volume(MIC_KEY),
                 max: mega_core::gain::MAX_FADER,
                 mute: self.cfg.muted(MIC_KEY),
+                icon: None,
             });
         }
 
@@ -250,7 +267,16 @@ impl Model {
                 mic_device: self.cfg.mic_device.clone(),
                 language: self.cfg.language.clone(),
                 system_language: self.system_language.clone(),
+                mic_denoise: self.cfg.mic_denoise,
+                mic_gate: self.cfg.mic_gate,
+                compact: self.cfg.compact,
+                check_updates: self.cfg.check_updates,
+                version: env!("CARGO_PKG_VERSION"),
+                arch: std::env::consts::ARCH,
             },
+            scenes: self.cfg.scenes.iter().map(|s| s.name.clone()).collect(),
+            hotkeys: self.cfg.hotkeys.clone(),
+            hotkey_errors: self.hotkey_errors.clone(),
             goxlr: GoxlrDto {
                 enabled: self.cfg.goxlr_enabled,
                 live: self.goxlr.clone(),
@@ -277,6 +303,7 @@ pub struct SourceDto {
     pub vol: u16,
     pub max: u16,
     pub mute: bool,
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -297,6 +324,13 @@ pub struct SettingsDto {
     pub mic_device: Option<String>,
     pub language: Option<String>,
     pub system_language: String,
+    pub mic_denoise: bool,
+    pub mic_gate: bool,
+    pub compact: bool,
+    pub check_updates: bool,
+    pub version: &'static str,
+    /// "x86_64" o "aarch64": para descargar el instalador que toca.
+    pub arch: &'static str,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -333,4 +367,7 @@ pub struct Snapshot {
     pub goxlr: GoxlrDto,
     pub midi: MidiDto,
     pub warnings: Vec<Warning>,
+    pub scenes: Vec<String>,
+    pub hotkeys: Vec<Hotkey>,
+    pub hotkey_errors: Vec<String>,
 }

@@ -105,6 +105,7 @@ function hue(str) { let h = 0; for (const c of str) h = (h * 31 + c.charCodeAt(0
 function sourceIcon(s) {
   if (s.kind === 'mic') return { html: ICONS.mic, bg: '#8a6a1c' };
   if (s.kind === 'system') return { html: ICONS.sys, bg: '#4a4d57' };
+  if (s.icon) return { html: `<img src="${esc(s.icon)}" alt="">`, bg: 'transparent', img: true };
   return { html: `<span class="letter">${esc((s.name[0] || '?').toUpperCase())}</span>`, bg: `hsl(${hue(s.key)} 45% 38%)` };
 }
 function outputIcon(o) {
@@ -126,6 +127,19 @@ function throttle(fn, ms) {
     if (now - last >= ms) { last = now; fn(...a); }
     else if (!timer) timer = setTimeout(() => { timer = null; last = Date.now(); fn(...lastArgs); }, ms - (now - last));
   };
+}
+/* La misma curva que core/src/gain.rs: 50 % ≈ -10 dB, 200 % = +12 dB. */
+function faderDb(pct) {
+  if (pct <= 0) return null;
+  const p = pct / 100;
+  const g = p <= 1 ? Math.pow(p, 1.661) : Math.pow(10, (p - 1) * 12 / 20);
+  return 20 * Math.log10(g);
+}
+function dbText(pct) {
+  const db = faderDb(pct);
+  if (db === null) return '−∞ dB';
+  const r = Math.round(db);
+  return t('fader.db', { n: (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r) });
 }
 const sendVolume = {};
 function volumeSender(target) {
@@ -160,6 +174,7 @@ function fader(obj, max, color, target, label, onChange) {
     v = Math.max(0, Math.min(max, v));
     if (v === obj.vol) return;
     obj.vol = v; paint(); volumeSender(target)(v);
+    if (v > 100) maybeBoostWizard();
   };
   const fromY = y => { const r = el.getBoundingClientRect(); set((r.bottom - 6 - y) / (r.height - 12) * max); };
   let dragging = false;
@@ -192,13 +207,13 @@ function fader(obj, max, color, target, label, onChange) {
   return el;
 }
 
-function strip({ key, target, name, sub, icon, iconBg, color, vol, max, mute, master, gx, gone, isMic }) {
+function strip({ key, target, name, sub, icon, iconBg, iconImg, color, vol, max, mute, master, gx, gone, isMic }) {
   const obj = { vol };
   const s = document.createElement('div');
   s.className = 'strip' + (master ? ' master' : '') + (gone ? ' gone' : '');
   const iconHtml = master
     ? `<span class="appicon" style="color:${color}">${icon}</span>`
-    : `<span class="appicon" style="background:${iconBg}">${icon}</span>`;
+    : `<span class="appicon${iconImg ? ' img' : ''}" style="background:${iconBg}">${icon}</span>`;
   s.innerHTML = `<div class="strip-name">${iconHtml}<span title="${esc(name)}">${esc(name)}</span></div>
     <div class="strip-sub" title="${esc(sub)}">${gx ? '<span class="gx">GoXLR</span> ' : ''}${esc(sub)}</div>
     <div class="pct"></div><div class="fwrap"></div><div class="dests"></div>`;
@@ -206,7 +221,7 @@ function strip({ key, target, name, sub, icon, iconBg, color, vol, max, mute, ma
   const f = fader(obj, max, color, target, t('fader.volume', { n: name }), v => {
     pct.textContent = v + ' %';
     pct.classList.toggle('boost', v > 100);
-    pct.title = v > 100 ? t('fader.boost', { n: v - 100 }) : '';
+    pct.title = max > 100 ? (v > 100 ? t('fader.boost', { n: v - 100 }) + ' · ' : '') + dbText(v) : '';
   });
   const m = document.createElement('div');
   m.className = 'meter'; m.style.setProperty('--c', color);
@@ -254,7 +269,7 @@ function renderMixer() {
   for (const s of S.sources) {
     const ic = sourceIcon(s);
     mx.append(strip({
-      key: s.key, target: s.key, name: srcName(s), sub: srcSub(s), icon: ic.html, iconBg: ic.bg,
+      key: s.key, target: s.key, name: srcName(s), sub: srcSub(s), icon: ic.html, iconBg: ic.bg, iconImg: ic.img,
       color: s.kind === 'mic' ? 'var(--mic)' : 'var(--out-a)', vol: s.vol, max: s.max, mute: s.mute, isMic: s.kind === 'mic'
     }));
   }
@@ -297,7 +312,7 @@ function renderBay() {
     const ic = sourceIcon(s);
     const name = srcName(s);
     const isMic = s.kind === 'mic';
-    const n = node(`${isMic ? `<span class="badge">${esc(t('src.input'))}</span>` : ''}<span class="big" style="background:${ic.bg};color:#fff">${ic.html}</span><span class="nm">${esc(name)}</span><span class="port bottom"></span>`,
+    const n = node(`${isMic ? `<span class="badge">${esc(t('src.input'))}</span>` : ''}<span class="big${ic.img ? ' img' : ''}" style="background:${ic.bg};color:#fff">${ic.html}</span><span class="nm">${esc(name)}</span><span class="port bottom"></span>`,
       'app' + (isMic ? ' input' : '') + (selected === s.key ? ' sel' : ''));
     n.dataset.src = s.key;
     n.setAttribute('role', 'button');
@@ -506,15 +521,126 @@ function renderWarnings() {
     span.textContent = t('warn.' + w.code, { n: name });
     p.append(span);
     if (w.code === 'parking_suggest' && w.id) {
-      const b = document.createElement('button');
-      b.className = 'btn small';
-      b.textContent = t('warn.parking_use');
-      b.onclick = () => api.call('use_parking_device', { id: w.id });
-      p.append(b);
+      p.append(smallBtn(t('warn.parking_use'), () => api.call('use_parking_device', { id: w.id })));
+    }
+    if (w.code === 'needs_parking' || w.code === 'parking_missing') {
+      p.append(smallBtn(t('warn.how'), openBoostWizard));
     }
     box.append(p);
   }
+  if (update) {
+    const p = document.createElement('p');
+    p.className = 'update';
+    const span = document.createElement('span');
+    span.textContent = t('update.available', { v: update.version });
+    const acts = document.createElement('span');
+    acts.className = 'acts';
+    acts.append(
+      smallBtn(t('update.download'), () => api.call('open_url', { url: update.download })),
+      smallBtn(t('update.notes'), () => api.call('open_url', { url: update.page })),
+      smallBtn(t('update.later'), () => { update = null; renderWarnings(); })
+    );
+    p.append(span, acts);
+    box.append(p);
+  }
 }
+function smallBtn(text, onclick) {
+  const b = document.createElement('button');
+  b.className = 'btn small';
+  b.textContent = text;
+  b.onclick = onclick;
+  return b;
+}
+
+/* ---------- versión nueva (GitHub Releases) ---------- */
+const REPO = 'CafeConFenix/MegaMixer';
+let update = null;
+const semver = v => String(v).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+function newer(a, b) {
+  const x = semver(a), y = semver(b);
+  for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+  return false;
+}
+async function checkUpdates() {
+  if (!S?.settings.check_updates || !T) return;
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) return;
+    const rel = await r.json();
+    if (!newer(rel.tag_name, S.settings.version)) return;
+    const arch = S.settings.arch === 'aarch64' ? 'arm64' : 'x64';
+    const asset = (rel.assets || []).find(a => a.name.includes(`_${arch}`) && a.name.endsWith('.exe'));
+    update = { version: rel.tag_name.replace(/^v/, ''), page: rel.html_url, download: asset ? asset.browser_download_url : rel.html_url };
+    renderWarnings();
+  } catch (_) { /* sin internet: ya avisará otro día */ }
+}
+
+/* ---------- asistente de boost (VB-Cable) ---------- */
+function openBoostWizard() { if (!$('#boostWizard').open) $('#boostWizard').showModal(); }
+function maybeBoostWizard() {
+  if (S?.settings.parking.kind !== 'none') return;
+  let shown = false;
+  try { shown = localStorage.getItem('mm.boostWizard') === '1'; } catch (_) { }
+  if (shown) return;
+  try { localStorage.setItem('mm.boostWizard', '1'); } catch (_) { }
+  setTimeout(openBoostWizard, 400); // después de soltar el fader
+}
+$('#bwDownload').onclick = () => api.call('open_url', { url: 'https://vb-audio.com/Cable/' });
+$('#bwTryMute').onclick = () => {
+  api.call('set_settings', { startMinimized: S.settings.start_minimized, autostart: S.settings.autostart, parking: { kind: 'mute_session' } });
+  $('#boostWizard').close();
+};
+$('#bwClose').onclick = () => $('#boostWizard').close();
+$('#btnBoostHelp').onclick = openBoostWizard;
+
+/* ---------- escenas ---------- */
+function scenesMenu(anchor) {
+  closeMenu();
+  const m = document.createElement('div');
+  m.className = 'menu'; m.id = 'menu'; m.setAttribute('role', 'menu');
+  const items = S.scenes.map(n => `<button role="menuitem" data-scene="${esc(n)}">${esc(n)}</button>`).join('') ||
+    `<p class="menu-empty">${esc(t('scene.none'))}</p>`;
+  m.innerHTML = items + `<hr><button role="menuitem" data-save="1">${esc(t('scene.saveCurrent'))}</button>`;
+  const r = anchor.getBoundingClientRect();
+  m.style.position = 'fixed';
+  m.style.top = (r.bottom + 6) + 'px';
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - 268)) + 'px';
+  m.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    closeMenu();
+    if (b.dataset.save) return openSceneDialog();
+    api.call('apply_scene', { name: b.dataset.scene });
+    toast(t('scene.applied', { n: b.dataset.scene }));
+  };
+  m.onkeydown = e => {
+    const list = [...m.querySelectorAll('button')], i = list.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { list[(i + 1) % list.length].focus(); e.preventDefault(); }
+    if (e.key === 'ArrowUp') { list[(i - 1 + list.length) % list.length].focus(); e.preventDefault(); }
+    if (e.key === 'Escape') { closeMenu(); anchor.focus(); }
+  };
+  document.body.append(m);
+  m.querySelector('button')?.focus();
+  setTimeout(() => addEventListener('pointerdown', outside), 0);
+}
+function openSceneDialog() {
+  const i = $('#sceneName');
+  i.value = '';
+  i.placeholder = t('scene.placeholder');
+  $('#sceneDialog').showModal();
+  i.focus();
+}
+$('#btnScenes').onclick = e => scenesMenu(e.currentTarget);
+$('#btnSceneSave2').onclick = openSceneDialog;
+$('#sceneCancel').onclick = () => $('#sceneDialog').close();
+$('#sceneForm').onsubmit = e => {
+  const name = $('#sceneName').value.trim();
+  if (!name) { e.preventDefault(); return; }
+  api.call('save_scene', { name });
+  toast(t('scene.saved', { n: name }));
+};
+
+/* ---------- vista compacta ---------- */
+$('#btnCompact').onclick = () => api.call('set_compact', { on: !S.settings.compact });
 
 /* ---------- ajustes ---------- */
 const options = (list, cur) => list.map(([v, n]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(n)}</option>`).join('');
@@ -540,12 +666,18 @@ function renderSettings() {
     ? options([['', t('set.micDefault')], ...S.inputs.map(d => [d.id, d.name])], st.mic_device || '')
     : options([['', t('set.micNone')]], '');
   mic.disabled = !S.inputs.length;
+  $('#optDenoise').checked = st.mic_denoise;
+  $('#optGate').checked = st.mic_gate;
 
   const p = st.parking;
   $('#optParking').innerHTML = options([['none', t('set.parkNone')], ['mute_session', t('set.parkMute')],
     ...S.devices.map(d => ['dev:' + d.id, d.name])], p.kind === 'device' ? 'dev:' + p.device : p.kind);
 
   renderMidi();
+  renderScenes();
+  renderHotkeys();
+  $('#optUpdates').checked = st.check_updates;
+  $('#versionInfo').textContent = t('set.version', { v: st.version });
 
   const g = S.goxlr;
   $('#optGoxlr').checked = g.enabled;
@@ -611,6 +743,122 @@ function renderMidi() {
   });
 }
 
+function renderScenes() {
+  const ul = $('#sceneList');
+  ul.innerHTML = '';
+  if (!S.scenes.length) {
+    const li = document.createElement('li');
+    li.className = 'muted';
+    li.textContent = t('scene.none');
+    ul.append(li);
+  }
+  for (const n of S.scenes) {
+    const li = document.createElement('li');
+    li.className = 'scene';
+    const name = document.createElement('span');
+    name.textContent = n;
+    const go = smallBtn(t('scene.apply'), () => { api.call('apply_scene', { name: n }); toast(t('scene.applied', { n })); });
+    const del = document.createElement('button');
+    del.className = 'icon-btn';
+    del.innerHTML = ICONS.trash;
+    del.setAttribute('aria-label', t('scene.delete', { n }));
+    del.title = t('scene.delete', { n });
+    del.onclick = () => { api.call('delete_scene', { name: n }); toast(t('scene.deleted', { n })); };
+    li.append(name, go, del);
+    ul.append(li);
+  }
+}
+
+/* ---------- atajos de teclado ---------- */
+const HK_ACTIONS = ['toggle_mute', 'volume_up', 'volume_down', 'scene', 'toggle_window'];
+let recording = false;
+
+function hkTargets(kind) {
+  if (kind === 'scene') return S.scenes.map(n => [n, n]);
+  if (kind === 'toggle_window') return [];
+  return targetList();
+}
+function hkDescribe(a) {
+  const what = t('hk.' + a.kind);
+  if (a.kind === 'toggle_window') return what;
+  if (a.kind === 'scene') return `${what}: ${a.name}`;
+  return `${what}: ${targetLabel(a.target)}`;
+}
+const keyLabel = k => k.split('+').map(p => p.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Arrow/, '')
+  .replace('Super', 'Win').replace('Shift', LANG === 'es' ? 'Mayús' : 'Shift'))
+  .map(p => `<kbd>${esc(p)}</kbd>`).join(' + ');
+
+function renderHotkeys() {
+  const act = $('#hkAction'), tgt = $('#hkTarget');
+  const keepA = act.value || 'toggle_mute';
+  act.innerHTML = options(HK_ACTIONS.map(k => [k, t('hk.' + k)]), keepA);
+  const list = hkTargets(act.value);
+  const keepT = tgt.value;
+  tgt.innerHTML = options(list, list.some(([k]) => k === keepT) ? keepT : list[0]?.[0]);
+  tgt.hidden = act.value === 'toggle_window';
+  $('#hkRecord').disabled = act.value !== 'toggle_window' && !list.length;
+  $('#hkAdd').hidden = recording;
+  $('#hkRecording').hidden = !recording;
+
+  const ul = $('#hkList');
+  ul.innerHTML = '';
+  if (!S.hotkeys.length) {
+    const li = document.createElement('li');
+    li.className = 'muted';
+    li.textContent = t('set.hkEmpty');
+    ul.append(li);
+  }
+  S.hotkeys.forEach((h, i) => {
+    const li = document.createElement('li');
+    const bad = S.hotkey_errors.includes(h.keys);
+    li.className = bad ? 'err' : '';
+    li.innerHTML = `<code>${keyLabel(h.keys)}</code><span>${esc(hkDescribe(h.action))}</span><em></em>`;
+    const del = document.createElement('button');
+    del.className = 'icon-btn';
+    del.innerHTML = ICONS.trash;
+    del.setAttribute('aria-label', t('set.hkRemove'));
+    del.title = t('set.hkRemove');
+    del.onclick = () => api.call('set_hotkeys', { hotkeys: S.hotkeys.filter((_, j) => j !== i) });
+    li.append(del);
+    if (bad) {
+      const why = document.createElement('em');
+      why.className = 'why';
+      why.textContent = t('set.hkTaken');
+      li.append(why);
+    }
+    ul.append(li);
+  });
+}
+$('#hkAction').onchange = renderHotkeys;
+$('#hkRecord').onclick = () => { recording = true; renderHotkeys(); };
+$('#hkCancel').onclick = () => { recording = false; renderHotkeys(); };
+
+/* Convierte una pulsación en "Ctrl+Alt+KeyM" (el formato que entiende Windows en Mega Mixer). */
+function comboFrom(e) {
+  if (['Control', 'Alt', 'Shift', 'Meta', 'AltGraph'].includes(e.key)) return null; // aún solo modificadores
+  const mods = [];
+  if (e.ctrlKey) mods.push('Ctrl');
+  if (e.altKey) mods.push('Alt');
+  if (e.shiftKey) mods.push('Shift');
+  if (e.metaKey) mods.push('Super');
+  const fkey = /^F\d{1,2}$/.test(e.code);
+  if (!mods.length && !fkey) return { error: t('set.hkNeedMod') };
+  return { keys: [...mods, e.code].join('+') };
+}
+document.addEventListener('keydown', e => {
+  if (!recording) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.key === 'Escape') { recording = false; renderHotkeys(); return; }
+  const c = comboFrom(e);
+  if (!c) return;
+  if (c.error) { toast(c.error); return; }
+  const kind = $('#hkAction').value, target = $('#hkTarget').value;
+  const action = kind === 'toggle_window' ? { kind } : kind === 'scene' ? { kind, name: target } : { kind, target };
+  const hotkeys = S.hotkeys.filter(h => h.keys !== c.keys).concat([{ keys: c.keys, action }]);
+  recording = false;
+  api.call('set_hotkeys', { hotkeys });
+}, true);
+
 function saveSettings() {
   const v = $('#optParking').value;
   const parking = v === 'none' ? { kind: 'none' } : v === 'mute_session' ? { kind: 'mute_session' } : { kind: 'device', device: v.slice(4) };
@@ -621,6 +869,17 @@ $('#optAutostart').onchange = saveSettings;
 $('#optMinimized').onchange = saveSettings;
 $('#optParking').onchange = saveSettings;
 $('#optMic').onchange = e => api.call('set_mic_device', { id: e.target.value || null });
+$('#optDenoise').onchange = $('#optGate').onchange = () =>
+  api.call('set_mic_fx', { denoise: $('#optDenoise').checked, gate: $('#optGate').checked });
+$('#optUpdates').onchange = e => { api.call('set_check_updates', { on: e.target.checked }); if (!e.target.checked) { update = null; renderWarnings(); } };
+$('#btnDiag').onclick = async () => {
+  try {
+    const text = await api.call('get_diagnostics');
+    await navigator.clipboard.writeText(text);
+    toast(t('toast.diagCopied'));
+  } catch (_) { toast(t('toast.diagFail')); }
+};
+$('#btnIssue').onclick = () => api.call('open_url', { url: `https://github.com/${REPO}/issues/new/choose` });
 $('#optMidi').onchange = e => api.call('set_midi_enabled', { on: e.target.checked });
 $('#midiLearn').onclick = () => {
   const target = $('#midiTarget').value;
@@ -632,13 +891,18 @@ $('#btnResetWin').onclick = () => { api.call('reset_windows_routing'); toast(t('
 $('#btnQuit').onclick = () => api.call('quit');
 $('#btnSettings').onclick = () => { renderSettings(); $('#settings').showModal(); };
 $('#btnSetDone').onclick = () => $('#settings').close();
-$('#settings').addEventListener('close', () => { if (S?.midi.live.learning) api.call('midi_cancel_learn'); });
+$('#settings').addEventListener('close', () => {
+  if (S?.midi.live.learning) api.call('midi_cancel_learn');
+  recording = false;
+});
 $('#btnMin').onclick = () => api.win().minimize();
 $('#btnClose').onclick = () => api.win().hide();
 
 /* ---------- arranque ---------- */
 function render() {
   if (!S) return;
+  document.body.classList.toggle('compact', S.settings.compact);
+  $('#btnCompact').setAttribute('aria-pressed', S.settings.compact);
   renderWarnings();
   renderMixer();
   renderBay();
@@ -653,6 +917,7 @@ applyStatic();
   api.on('state', setState);
   api.on('meters', onMeters);
   setState(await api.call('get_state'));
+  setTimeout(checkUpdates, 5000);
 })();
 
 /* ---------- datos de ejemplo (solo en navegador, sin el programa) ---------- */
@@ -666,10 +931,14 @@ function demoApi() {
   const gxChannels = ['Mic', 'LineIn', 'Console', 'System', 'Game', 'Chat', 'Sample', 'Music', 'Headphones', 'MicMonitor', 'LineOut'];
   const base = {
     monitor: false,
-    settings: { autostart: true, start_minimized: true, parking: { kind: 'none' }, mic_device: null, language: null, system_language: q.get('lang') || navigator.language.slice(0, 2) },
+    settings: { autostart: true, start_minimized: true, parking: { kind: 'none' }, mic_device: null, language: null, system_language: q.get('lang') || navigator.language.slice(0, 2),
+      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.1.1', arch: 'x86_64' },
     goxlr: { enabled: true, live: { connected: false, serial: null, volumes: {} }, bindings: [], channels: gxChannels },
     midi: { enabled: true, live: { ports: [], learning: null }, bindings: [] },
-    warnings: []
+    warnings: [],
+    scenes: scenario === 'goxlr' ? ['Gaming', 'Streaming'] : [],
+    hotkeys: scenario === 'goxlr' ? [{ keys: 'Ctrl+Alt+KeyM', action: { kind: 'toggle_mute', target: 'mic' } }] : [],
+    hotkey_errors: []
   };
   let st;
   if (scenario === 'empty') {
@@ -749,6 +1018,15 @@ function demoApi() {
     },
     midi_cancel_learn: () => { st.midi.live.learning = null; },
     midi_remove_binding: ({ index }) => { st.midi.bindings.splice(index, 1); },
+    save_scene: ({ name }) => { if (!st.scenes.includes(name)) st.scenes.push(name); },
+    apply_scene: () => { },
+    delete_scene: ({ name }) => { st.scenes = st.scenes.filter(n => n !== name); },
+    set_hotkeys: ({ hotkeys }) => { st.hotkeys = hotkeys; },
+    set_mic_fx: ({ denoise, gate }) => { Object.assign(st.settings, { mic_denoise: denoise, mic_gate: gate }); },
+    set_compact: ({ on }) => { st.settings.compact = on; },
+    set_check_updates: ({ on }) => { st.settings.check_updates = on; },
+    open_url: ({ url }) => { window.open(url, '_blank', 'noopener'); },
+    get_diagnostics: () => 'Mega Mixer 0.1.1 (demo)',
     reset_windows_routing: () => { }, quit: () => { }
   };
   let tick = 0;
