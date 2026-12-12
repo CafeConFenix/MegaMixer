@@ -3,7 +3,9 @@
   "productName": "Mega Mixer",
   "version": "0.1.1",
   "identifier": "es.megamixer.app",
-  "build": { "frontendDist": "../ui" },
+  "build": {
+    "frontendDist": "../ui"
+  },
   "app": {
     "withGlobalTauri": true,
     "windows": [
@@ -20,15 +22,31 @@
         "visible": false
       }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost data:; font-src 'self' data:; connect-src ipc: http://ipc.localhost https://api.github.com"
+    }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
     "shortDescription": "Per-app audio router and mixer",
     "windows": {
-      "nsis": { "languages": ["English", "Spanish"], "displayLanguageSelector": true, "installMode": "currentUser" }
+      "nsis": {
+        "languages": [
+          "English",
+          "Spanish"
+        ],
+        "displayLanguageSelector": true,
+        "installMode": "currentUser"
+      }
     }
   }
 }
