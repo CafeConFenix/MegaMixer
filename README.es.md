@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/media/banner.es.png" alt="Mega Mixer: enrutador de audio por programa para Windows" width="100%"></p>
 
 <p align="center">
-  <a href="../../releases/latest"><img alt="Descargar" src="https://img.shields.io/badge/descargar-%C3%BAltima%20versi%C3%B3n-5aa9ff"></a>
+  <a href="https://github.com/CafeConFenix/MegaMixer/releases/latest"><img alt="Descargar" src="https://img.shields.io/badge/descargar-%C3%BAltima%20versi%C3%B3n-5aa9ff"></a>
   <img alt="Windows 10 y 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-5aa9ff">
   <img alt="x64 y ARM64" src="https://img.shields.io/badge/arch-x64%20%7C%20ARM64-b48cff">
   <img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-5fd6a8">
@@ -140,8 +140,8 @@ Todos los textos de la interfaz están en `ui/i18n.js`. Copia el bloque `en`, ca
 Lo hace GitHub Actions solo en cada subida a `main` (`.github/workflows/build.yml`) y genera instaladores x64 y ARM64. Para publicar una versión, crea una etiqueta:
 
 ```bash
-git tag v0.1.1
-git push origin v0.1.1
+git tag vX.Y.Z
+git push origin vX.Y.Z
 ```
 
 En tu PC (necesitas Rust y Node.js):
