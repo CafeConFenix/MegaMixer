@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/media/banner.png" alt="Mega Mixer: per-app audio router for Windows" width="100%"></p>
 
 <p align="center">
-  <a href="../../releases/latest"><img alt="Download" src="https://img.shields.io/badge/download-latest%20release-5aa9ff"></a>
+  <a href="https://github.com/CafeConFenix/MegaMixer/releases/latest"><img alt="Download" src="https://img.shields.io/badge/download-latest%20release-5aa9ff"></a>
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-5aa9ff">
   <img alt="x64 and ARM64" src="https://img.shields.io/badge/arch-x64%20%7C%20ARM64-b48cff">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5fd6a8">
@@ -140,8 +140,8 @@ All interface text lives in `ui/i18n.js`. Copy the `en` block, change its key (f
 GitHub Actions does it on every push to `main` (`.github/workflows/build.yml`), producing x64 and ARM64 installers. To publish a release, push a tag:
 
 ```bash
-git tag v0.1.1
-git push origin v0.1.1
+git tag vX.Y.Z
+git push origin vX.Y.Z
 ```
 
 Locally (you need Rust and Node.js):
