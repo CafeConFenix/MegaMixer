@@ -42,8 +42,8 @@ A lightweight per-app audio router and mixer for Windows 11 and Windows 10.
 ## Install
 
 1. Download the installer from the repository's **Releases** page:
-   - `Mega Mixer_x.y.z_x64-setup.exe` for most PCs (Intel/AMD);
-   - `Mega Mixer_x.y.z_arm64-setup.exe` for ARM laptops (Snapdragon / Copilot+ PCs).
+   - `Mega.Mixer_<version>_x64-setup.exe` for most PCs (Intel/AMD);
+   - `Mega.Mixer_<version>_arm64-setup.exe` for ARM laptops (Snapdragon / Copilot+ PCs).
 2. Run it. It installs for your user only and doesn't need administrator rights.
 3. The window opens the first time. After that it starts with Windows in the tray (next to the clock).
 
