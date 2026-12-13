@@ -5,6 +5,8 @@
   <img alt="Windows 10 y 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-5aa9ff">
   <img alt="x64 y ARM64" src="https://img.shields.io/badge/arch-x64%20%7C%20ARM64-b48cff">
   <img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-5fd6a8">
+  <img alt="Descargas" src="https://img.shields.io/github/downloads/CafeConFenix/MegaMixer/total?label=descargas">
+  <img alt="Estrellas" src="https://img.shields.io/github/stars/CafeConFenix/MegaMixer?style=flat&label=estrellas">
 </p>
 
 <p align="center"><a href="README.md">English</a> · <b>Español</b></p>
