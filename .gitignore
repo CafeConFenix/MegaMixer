@@ -1,0 +1,10 @@
+/target/
+**/target/
+node_modules/
+dist/
+.tauri/
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
