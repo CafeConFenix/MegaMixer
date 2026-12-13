@@ -42,8 +42,8 @@ Enrutador y mezclador de audio por programa, ligero, para Windows 11 y Windows 1
 ## Instalación
 
 1. Descarga el instalador de la página **Releases** del repositorio:
-   - `Mega Mixer_x.y.z_x64-setup.exe` para la mayoría de PCs (Intel/AMD);
-   - `Mega Mixer_x.y.z_arm64-setup.exe` para portátiles ARM (Snapdragon / Copilot+ PC).
+   - `Mega.Mixer_<versión>_x64-setup.exe` para la mayoría de PCs (Intel/AMD);
+   - `Mega.Mixer_<versión>_arm64-setup.exe` para portátiles ARM (Snapdragon / Copilot+ PC).
 2. Ejecútalo. Se instala solo para tu usuario y no pide permisos de administrador.
 3. La primera vez se abre la ventana. A partir de ahí arranca con Windows en la bandeja (junto al reloj).
 
