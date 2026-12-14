@@ -24,7 +24,6 @@ nnnoiseless = "0.5"
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.101"
 windows = { version = "0.101", features = [
-  "implement",
   "Win32_Foundation",
   "Win32_Globalization",
   "Win32_Graphics_Gdi",
