@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --manifest-path core/Cargo.toml
+      - name: Linux libraries for the VST3 host tests
+        run: sudo apt-get update && sudo apt-get install -y libxcb1-dev
       - name: VST3 host tests (with a real test plugin)
         run: bash fx/tests/run.sh
 

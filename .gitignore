@@ -8,3 +8,7 @@ dist/
 !.env.example
 .DS_Store
 Thumbs.db
+
+# VST3 host crate and its test plugin
+fx/target/
+fx/tests/fixtures/gain-plugin/target/
