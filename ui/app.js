@@ -316,7 +316,7 @@ function renderFx() {
     const st = document.createElement('small');
     st.className = 'fx-status ' + s.status;
     st.textContent = t('fx.status.' + s.status);
-    if (s.error) st.title = s.error;
+    if (s.error) { st.title = s.error; st.textContent += ': ' + s.error; }
     name.append(st);
     const bp = document.createElement('button');
     bp.className = 'btn small';
@@ -324,7 +324,9 @@ function renderFx() {
     bp.textContent = s.bypass ? t('fx.off') : t('fx.on');
     bp.title = t('fx.bypass', { n: s.name });
     bp.onclick = () => api.call('fx_bypass', { uid: s.uid, on: !s.bypass });
-    const ed = smallBtn(t('fx.edit'), () => api.call('fx_open', { uid: s.uid }));
+    const ed = smallBtn(t('fx.edit'), async () => {
+      try { await api.call('fx_open', { uid: s.uid }); } catch (e) { toast(t('fx.openFailed', { e: String(e) })); }
+    });
     ed.disabled = !s.has_editor || s.status === 'loading';
     const up = smallBtn('↑', () => api.call('fx_move', { uid: s.uid, dir: -1 }));
     up.disabled = i === 0; up.setAttribute('aria-label', t('fx.up', { n: s.name }));
@@ -353,7 +355,7 @@ function renderFx() {
 }
 $('#fxAddBtn').onclick = () => {
   const c = (S.fx_catalog || [])[+$('#fxAdd').value];
-  if (c && fxTarget) api.call('fx_add', { target: fxTarget, path: c.path, class_id: c.class_id, name: c.name });
+  if (c && fxTarget) api.call('fx_add', { target: fxTarget, path: c.path, classId: c.class_id, name: c.name });
 };
 $('#fxScan').onclick = () => api.call('fx_scan');
 $('#fxFoldersSave').onclick = async () => {
@@ -1088,7 +1090,7 @@ function demoApi() {
     monitor: false,
     levels: [],
     settings: { autostart: true, start_minimized: true, parking: { kind: 'none' }, mic_device: null, language: null, system_language: q.get('lang') || navigator.language.slice(0, 2),
-      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.2.0', arch: 'x86_64' },
+      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.2.1', arch: 'x86_64' },
     goxlr: { enabled: true, live: { connected: false, serial: null, volumes: {} }, bindings: [], channels: gxChannels },
     midi: { enabled: true, live: { ports: [], learning: null }, bindings: [] },
     warnings: [],

@@ -442,14 +442,16 @@ fn fx_bypass(app: AppHandle, uid: u64, on: bool) {
 
 /// Abre la ventana del propio plugin (sus mandos). Su estado se guarda solo más tarde.
 #[tauri::command]
-fn fx_open(app: AppHandle, uid: u64) {
+async fn fx_open(app: AppHandle, uid: u64) -> Result<(), String> {
     let host = app.state::<AppState>().shared.fx_host();
     app.state::<AppState>().model().fx_opened.push(uid);
-    std::thread::spawn(move || {
-        if let Err(e) = host.open_editor(uid) {
-            log(&format!("editor del plugin {uid}: {e}"));
-        }
-    });
+    let r = tauri::async_runtime::spawn_blocking(move || host.open_editor(uid))
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Err(e) = &r {
+        log(&format!("editor del plugin {uid}: {e}"));
+    }
+    r
 }
 
 #[tauri::command]

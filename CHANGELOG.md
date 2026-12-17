@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Fix: adding a VST3 effect did nothing in the installed app (the plugin id was sent with the wrong name). Errors opening or loading a plugin are now shown instead of staying silent.
+
 ## 0.2.0
 
 - VST3 effects: add plugins to any app, to the microphone, or to a single cable (app → output). Press **FX** on a strip, or click a cable and choose "Effects on this cable…". Plugins run in order, open their own window to tweak, keep their settings, can be bypassed, and are switched off automatically if they keep failing.
