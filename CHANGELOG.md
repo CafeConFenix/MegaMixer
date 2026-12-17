@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8
+
+- Fix: "plugin not loaded" when opening a plugin's controls after changing its chain (bypass, adding or reordering plugins). Only plugins that are really removed are retired now.
+
 ## 0.2.7
 
 - Fix: Mega Mixer froze and closed when removing a VST plugin. Third-party plugins often hang or crash when they are destroyed, so a removed plugin is now closed, stopped and left parked in the background (a little memory is kept until you quit) instead of being unloaded.

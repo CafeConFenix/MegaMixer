@@ -240,7 +240,8 @@ impl FxManager {
         for (target, sig, slots) in sigs {
             let chain = self.chain(&target);
             if self.applied.get(&target) != Some(&sig) {
-                retired.extend(chain.set(slots).into_iter().map(|s| s.into_plugin()));
+                // Los Slot viejos solo son copias de la referencia: los plugins que siguen vivos no se tocan.
+                drop(chain.set(slots));
                 self.applied.insert(target, sig);
             } else {
                 chain.refresh();
@@ -255,7 +256,7 @@ impl FxManager {
             .cloned()
             .collect();
         for t in stale {
-            retired.extend(self.chain(&t).set(Vec::new()).into_iter().map(|s| s.into_plugin()));
+            drop(self.chain(&t).set(Vec::new()));
             self.applied.insert(t, Vec::new());
         }
 
