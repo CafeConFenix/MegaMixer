@@ -32,6 +32,8 @@ enum Cmd {
     OpenEditor(u64, Sender<Result<(), HostError>>),
     Save(u64, Sender<Option<Vec<u8>>>),
     Drop(u64),
+    /// Plugins que ya nadie usa: se sueltan aquí, en el hilo que los creó (COM y editores lo exigen).
+    Retire(Vec<Arc<Mutex<Plugin>>>),
     Shutdown,
 }
 
@@ -86,6 +88,15 @@ impl Host {
     pub fn unload(&self, id: u64) {
         self.send(Cmd::Drop(id));
     }
+
+    /// Entrega plugins ya descargados para que se destruyan en el hilo de plugins. Si no se hiciera,
+    /// el último dueño (el motor o el hilo de audio) los destruiría en un hilo equivocado y puede
+    /// cerrar el programa.
+    pub fn retire(&self, plugins: Vec<Arc<Mutex<Plugin>>>) {
+        if !plugins.is_empty() {
+            self.send(Cmd::Retire(plugins));
+        }
+    }
 }
 
 impl Drop for Host {
@@ -117,7 +128,7 @@ fn run(rx: Receiver<Cmd>) {
                     Cmd::Save(_, r) => {
                         let _ = r.send(None);
                     }
-                    Cmd::Drop(_) => {}
+                    Cmd::Drop(_) | Cmd::Retire(_) => {}
                     Cmd::Shutdown => return,
                 }
             }
@@ -168,6 +179,9 @@ fn run(rx: Receiver<Cmd>) {
                         .get(&id)
                         .and_then(|e| e.plugin.lock().ok().and_then(|p| p.save_state().ok()));
                     let _ = reply.send(state);
+                }
+                Cmd::Retire(list) => {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(list)));
                 }
                 Cmd::Drop(id) => {
                     if let Some(mut e) = entries.remove(&id) {

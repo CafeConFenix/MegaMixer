@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- Fix: Mega Mixer closed when removing a VST plugin. Plugins are now destroyed on the thread that created them.
+
 ## 0.2.2
 
 - Fix: effects on an app were not audible unless a parking device was set. Without one, Mega Mixer now mutes the app's own session and plays the processed copy, so VST effects work without VB-Cable.

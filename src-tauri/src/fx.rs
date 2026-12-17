@@ -139,9 +139,11 @@ impl FxManager {
             .filter(|u| !wanted_uids.contains(u))
             .copied()
             .collect();
+        let mut retired: Vec<Arc<Mutex<mega_fx::Plugin>>> = Vec::new();
         for uid in gone {
-            if self.live.remove(&uid).is_some() {
+            if let Some(l) = self.live.remove(&uid) {
                 self.host.unload(uid);
+                retired.push(l.plugin);
             }
             self.broken.remove(&uid);
             self.dirty.remove(&uid);
@@ -208,7 +210,7 @@ impl FxManager {
         for (target, sig, slots) in sigs {
             let chain = self.chain(&target);
             if self.applied.get(&target) != Some(&sig) {
-                chain.set(slots);
+                retired.extend(chain.set(slots).into_iter().map(|s| s.into_plugin()));
                 self.applied.insert(target, sig);
             } else {
                 chain.refresh();
@@ -223,9 +225,12 @@ impl FxManager {
             .cloned()
             .collect();
         for t in stale {
-            self.chain(&t).set(Vec::new());
+            retired.extend(self.chain(&t).set(Vec::new()).into_iter().map(|s| s.into_plugin()));
             self.applied.insert(t, Vec::new());
         }
+
+        // Los plugins descargados se destruyen en el hilo de plugins, nunca aquí.
+        self.host.retire(retired);
 
         // Guarda el estado de los plugins que se han tocado.
         for uid in std::mem::take(&mut m.fx_opened) {

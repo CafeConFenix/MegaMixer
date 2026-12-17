@@ -68,7 +68,7 @@ fn plugin_processes_audio_in_chain() {
     let chain = Chain::new();
     let mut scratch = Default::default();
 
-    chain.set(vec![load(&host, 1, &path)]);
+    let _ = chain.set(vec![load(&host, 1, &path)]);
     assert!(!chain.is_idle());
     // Un bloque más largo que el máximo (1024 frames) para probar que se parte y se recompone.
     let mut b = ramp(3000);
@@ -79,7 +79,7 @@ fn plugin_processes_audio_in_chain() {
     }
 
     // Dos en serie: un cuarto.
-    chain.set(vec![load(&host, 2, &path), load(&host, 3, &path)]);
+    let _ = chain.set(vec![load(&host, 2, &path), load(&host, 3, &path)]);
     let mut b = ramp(700);
     let orig = b.clone();
     chain.process(&mut scratch, &mut b);
@@ -98,7 +98,7 @@ fn bypass_skips_the_plugin() {
     let mut scratch = Default::default();
     let slot = load(&host, 1, &path);
     let bypass = slot.bypass.clone();
-    chain.set(vec![slot]);
+    let _ = chain.set(vec![slot]);
 
     bypass.store(true, Ordering::Relaxed);
     chain.refresh();
@@ -165,4 +165,25 @@ fn chain_is_shareable_between_threads() {
     })
     .join()
     .unwrap();
+}
+
+#[test]
+fn removing_a_plugin_retires_it_on_the_host_thread() {
+    let Some((root, path)) = bundle("retire") else { return };
+    let host = Host::start();
+    let chain = Chain::new();
+    let mut scratch = Default::default();
+    let _ = chain.set(vec![load(&host, 10, &path)]);
+    let mut b = ramp(512);
+    chain.process(&mut scratch, &mut b);
+    // Quitar: descarga, vacía la cadena y entrega los plugins al hilo del anfitrión.
+    host.unload(10);
+    let old = chain.set(Vec::new());
+    host.retire(old.into_iter().map(|s| s.into_plugin()).collect());
+    assert!(chain.is_idle());
+    // El anfitrión sigue vivo y puede cargar otro tras destruir el primero.
+    let again = load(&host, 11, &path);
+    let _ = chain.set(vec![again]);
+    chain.process(&mut scratch, &mut b);
+    let _ = std::fs::remove_dir_all(root);
 }

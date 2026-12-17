@@ -46,6 +46,10 @@ impl Slot {
         }
     }
 
+    pub fn into_plugin(self) -> Arc<Mutex<Plugin>> {
+        self.plugin
+    }
+
     pub fn status(&self) -> SlotStatus {
         if self.failed.load(Ordering::Relaxed) {
             SlotStatus::Failed
@@ -88,11 +92,14 @@ impl Chain {
     }
 
     /// Cambia el contenido de la cadena. Los plugins que ya no estén se descargan al soltarse.
-    pub fn set(&self, slots: Vec<Slot>) {
+    /// Devuelve la lista anterior: quien llama decide dónde se destruyen esos plugins
+    /// (deben soltarse en el hilo del anfitrión, ver `Host::retire`).
+    #[must_use]
+    pub fn set(&self, slots: Vec<Slot>) -> Vec<Slot> {
         let n = slots.iter().filter(|s| s.active()).count();
         let old = std::mem::replace(&mut *self.slots.lock().unwrap_or_else(|p| p.into_inner()), slots);
         self.active.store(n, Ordering::Relaxed);
-        drop(old);
+        old
     }
 
     /// Vuelve a contar los plugins activos (tras cambiar un bypass).
