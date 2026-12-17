@@ -227,3 +227,6 @@ svg.cables g:hover g.badge rect{stroke:var(--danger)}
 .fx-add select{flex:1;min-width:160px}
 .fx-folders textarea{width:100%;box-sizing:border-box;font:inherit;font-size:12px}
 .fx-warn{margin-top:10px}
+.fx-audio{font-size:11px;color:var(--muted)}
+.fx-audio.changed{color:var(--ok,#5bd68a)}
+.fx-audio.same,.fx-audio.busy{color:var(--warn,#e6b450)}

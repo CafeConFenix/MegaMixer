@@ -318,6 +318,12 @@ function renderFx() {
     st.textContent = t('fx.status.' + s.status);
     if (s.error) { st.title = s.error; st.textContent += ': ' + s.error; }
     name.append(st);
+    if (s.status === 'ready' && !s.bypass) {
+      const au = document.createElement('small');
+      au.className = 'fx-audio ' + s.audio;
+      au.textContent = t('fx.audio.' + s.audio);
+      name.append(au);
+    }
     const bp = document.createElement('button');
     bp.className = 'btn small';
     bp.setAttribute('aria-pressed', !s.bypass);
@@ -340,6 +346,10 @@ function renderFx() {
     li.append(name, bp, ed, up, dn, del);
     ul.append(li);
   });
+  const src = fxTarget.split('\u001f')[0];
+  const nr = $('#fxRoute');
+  nr.hidden = !slots.length || (S.fx_routed || []).includes(src);
+  nr.textContent = t(src === 'mic' ? 'fx.noRouteMic' : 'fx.noRoute');
   const sel = $('#fxAdd');
   const keep = sel.value;
   const cat = S.fx_catalog || [];
@@ -1090,7 +1100,7 @@ function demoApi() {
     monitor: false,
     levels: [],
     settings: { autostart: true, start_minimized: true, parking: { kind: 'none' }, mic_device: null, language: null, system_language: q.get('lang') || navigator.language.slice(0, 2),
-      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.2.3', arch: 'x86_64' },
+      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.2.4', arch: 'x86_64' },
     goxlr: { enabled: true, live: { connected: false, serial: null, volumes: {} }, bindings: [], channels: gxChannels },
     midi: { enabled: true, live: { ports: [], learning: null }, bindings: [] },
     warnings: [],
@@ -1131,7 +1141,7 @@ function demoApi() {
       warnings: [{ code: 'parking_suggest', name: 'CABLE Input (VB-Audio Virtual Cable)', id: 'cable' }]
     };
   }
-  st.fx = {}; st.fx_scanned = false; st.fx_scanning = false; st.fx_folders = [];
+  st.fx_routed = ['app:chrome.exe', 'mic']; st.fx = {}; st.fx_scanned = false; st.fx_scanning = false; st.fx_folders = [];
   st.fx_catalog = [
     { path: 'C:\\Program Files\\Common Files\\VST3\\ReaEQ.vst3', class_id: 'A1', name: 'ReaEQ', vendor: 'Cockos' },
     { path: 'C:\\Program Files\\Common Files\\VST3\\TDR Nova.vst3', class_id: 'B2', name: 'TDR Nova', vendor: 'Tokyo Dawn Labs' },
@@ -1198,7 +1208,7 @@ function demoApi() {
       st.fx_scanning = true;
       setTimeout(() => { st.fx_scanning = false; st.fx_scanned = true; emit('state', clone()); }, 700);
     },
-    fx_add: ({ target, name }) => { (st.fx[target] ||= []).push({ uid: nextFx++, name, bypass: false, status: 'ready', has_editor: true, error: null }); },
+    fx_add: ({ target, name }) => { (st.fx[target] ||= []).push({ uid: nextFx++, name, bypass: false, status: 'ready', has_editor: true, error: null, audio: 'changed' }); },
     fx_remove: ({ uid }) => { for (const k of Object.keys(st.fx)) { st.fx[k] = st.fx[k].filter(s => s.uid !== uid); if (!st.fx[k].length) delete st.fx[k]; } },
     fx_move: ({ uid, dir }) => { for (const l of Object.values(st.fx)) { const i = l.findIndex(s => s.uid === uid); if (i >= 0 && l[i + dir]) [l[i], l[i + dir]] = [l[i + dir], l[i]]; } },
     fx_bypass: ({ uid, on }) => { for (const l of Object.values(st.fx)) for (const s of l) if (s.uid === uid) s.bypass = on; },

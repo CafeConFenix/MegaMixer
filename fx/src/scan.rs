@@ -54,14 +54,20 @@ pub fn scan(extra: &[PathBuf]) -> Vec<FxInfo> {
         };
         let Ok(found) = found else { continue };
         for c in found.classes {
-            if c.category != "Audio Module Class" || c.sub_categories.iter().any(|s| s.eq_ignore_ascii_case("Instrument")) {
+            if c.category != "Audio Module Class"
+                || c.sub_categories.iter().any(|s| s.eq_ignore_ascii_case("Instrument"))
+            {
                 continue;
             }
             out.push(FxInfo {
                 path: f.to_string_lossy().into_owned(),
                 class_id: c.class_id,
                 name: c.name,
-                vendor: if c.vendor.is_empty() { found.factory.vendor.clone() } else { c.vendor },
+                vendor: if c.vendor.is_empty() {
+                    found.factory.vendor.clone()
+                } else {
+                    c.vendor
+                },
             });
         }
     }

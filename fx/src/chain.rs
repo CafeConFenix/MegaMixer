@@ -1,5 +1,5 @@
 //! Cadena de plugins: procesa audio estéreo intercalado, en serie, sin reservar memoria.
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use vst3_host::{AudioBuffers, Plugin};
@@ -17,8 +17,22 @@ pub enum SlotStatus {
     Failed,
 }
 
+/// Contadores de lo que le pasa a un plugin en la cadena (para diagnosticar desde la interfaz).
+#[derive(Default)]
+pub struct Stats {
+    /// Bloques que ha procesado.
+    pub processed: AtomicU64,
+    /// Bloques en los que se ha dejado pasar el audio sin tocar porque el plugin estaba ocupado.
+    pub skipped: AtomicU64,
+    /// Bloques procesados cuya salida es distinta de la entrada.
+    pub changed: AtomicU64,
+    /// Bloques que han dado error.
+    pub errors: AtomicU64,
+}
+
 /// Un plugin ya cargado, listo para procesar.
 pub struct Slot {
+    pub stats: Arc<Stats>,
     pub plugin: Arc<Mutex<Plugin>>,
     pub bypass: Arc<AtomicBool>,
     pub failed: Arc<AtomicBool>,
@@ -28,6 +42,7 @@ pub struct Slot {
 impl Slot {
     pub fn new(plugin: Arc<Mutex<Plugin>>, bypass: bool) -> Slot {
         Slot {
+            stats: Arc::default(),
             plugin,
             bypass: Arc::new(AtomicBool::new(bypass)),
             failed: Arc::new(AtomicBool::new(false)),
@@ -37,8 +52,14 @@ impl Slot {
 
     /// Como [`Slot::new`] pero con las banderas compartidas con quien gestiona el plugin
     /// (así cambiar el bypass desde fuera se nota sin reconstruir la cadena).
-    pub fn shared(plugin: Arc<Mutex<Plugin>>, bypass: Arc<AtomicBool>, failed: Arc<AtomicBool>) -> Slot {
+    pub fn shared(
+        plugin: Arc<Mutex<Plugin>>,
+        bypass: Arc<AtomicBool>,
+        failed: Arc<AtomicBool>,
+        stats: Arc<Stats>,
+    ) -> Slot {
         Slot {
+            stats,
             plugin,
             bypass,
             failed,
@@ -152,7 +173,10 @@ impl Chain {
                 b.inputs[1][i] = f[1];
             }
             for s in slots.iter().filter(|s| s.active()) {
-                let Ok(mut p) = s.plugin.try_lock() else { continue };
+                let Ok(mut p) = s.plugin.try_lock() else {
+                    s.stats.skipped.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                };
                 let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if p.process_audio(b).is_err() {
                         // La primera vez (o tras cambiar el estado) hay que arrancar el procesado.
@@ -164,12 +188,21 @@ impl Chain {
                 .unwrap_or(false);
                 if ok && b.outputs[0].len() == frames {
                     s.errors.store(0, Ordering::Relaxed);
+                    s.stats.processed.fetch_add(1, Ordering::Relaxed);
+                    let differs =
+                        (0..CHANNELS).any(|c| b.inputs[c].iter().zip(&b.outputs[c]).any(|(a, o)| (a - o).abs() > 1e-6));
+                    if differs {
+                        s.stats.changed.fetch_add(1, Ordering::Relaxed);
+                    }
                     // La salida pasa a ser la entrada del siguiente plugin.
                     for c in 0..CHANNELS {
                         let (i, o) = (&mut b.inputs[c], &b.outputs[c]);
                         i.copy_from_slice(o);
                     }
-                } else if s.errors.fetch_add(1, Ordering::Relaxed) + 1 >= MAX_ERRORS {
+                } else if {
+                    s.stats.errors.fetch_add(1, Ordering::Relaxed);
+                    s.errors.fetch_add(1, Ordering::Relaxed) + 1 >= MAX_ERRORS
+                } {
                     s.failed.store(true, Ordering::Relaxed);
                 }
             }

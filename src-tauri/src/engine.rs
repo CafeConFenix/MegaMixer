@@ -572,6 +572,13 @@ impl Engine {
             }
         }
         self.sync_routes(wanted, route_fx);
+        {
+            let routed: BTreeSet<String> = self.routes.keys().cloned().collect();
+            let mut m = self.shared.model.lock().unwrap();
+            if m.fx_routed != routed {
+                m.fx_routed = routed;
+            }
+        }
 
         // Limpia cachés de procesos que ya no existen.
         let alive: Vec<u32> = self.sessions.iter().map(|s| s.pid).collect();

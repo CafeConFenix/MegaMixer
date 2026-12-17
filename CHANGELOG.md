@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4
+
+- VST diagnostics: each plugin now shows whether audio reaches it, whether it changes it, or whether its window is holding up the audio, and the dialog warns when the app/mic is not going through Mega Mixer.
+
 ## 0.2.3
 
 - Fix: Mega Mixer closed when removing a VST plugin. Plugins are now destroyed on the thread that created them.

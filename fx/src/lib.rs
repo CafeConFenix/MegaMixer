@@ -10,10 +10,10 @@ mod chain;
 mod host;
 mod scan;
 
-pub use chain::{Chain, Scratch, Slot, SlotStatus};
-pub use vst3_host::Plugin;
+pub use chain::{Chain, Scratch, Slot, SlotStatus, Stats};
 pub use host::{Host, HostError, LoadSpec, Loaded};
 pub use scan::{scan, FxInfo};
+pub use vst3_host::Plugin;
 
 /// Frecuencia a la que trabaja todo Mega Mixer.
 pub const RATE: f64 = 48_000.0;

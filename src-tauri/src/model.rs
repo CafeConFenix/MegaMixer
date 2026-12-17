@@ -82,6 +82,8 @@ pub struct FxLive {
     pub status: &'static str,
     pub has_editor: bool,
     pub error: Option<String>,
+    /// Qué pasa con el audio: "none" (no llega nada), "same" (llega y sale igual), "changed" (lo modifica), "busy".
+    pub audio: &'static str,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -92,6 +94,7 @@ pub struct FxSlotDto {
     pub status: &'static str,
     pub has_editor: bool,
     pub error: Option<String>,
+    pub audio: &'static str,
 }
 
 #[derive(Default)]
@@ -122,6 +125,8 @@ pub struct Model {
     pub hotkey_errors: Vec<String>,
     /// Plugins cuyo editor se ha abierto: su estado puede haber cambiado y hay que guardarlo.
     pub fx_opened: Vec<u64>,
+    /// Fuentes cuyo audio pasa ahora mismo por Mega Mixer (tienen una copia en marcha).
+    pub fx_routed: std::collections::BTreeSet<String>,
 }
 
 pub struct Shared {
@@ -351,6 +356,7 @@ impl Model {
                                 status: live.map_or("loading", |l| l.status),
                                 has_editor: live.is_some_and(|l| l.has_editor),
                                 error: live.and_then(|l| l.error.clone()),
+                                audio: live.map_or("none", |l| l.audio),
                             }
                         })
                         .collect();
@@ -360,6 +366,7 @@ impl Model {
             fx_catalog: self.fx_catalog.clone(),
             fx_scanning: self.fx_scanning,
             fx_scanned: self.fx_scanned,
+            fx_routed: self.fx_routed.iter().cloned().collect(),
             fx_folders: self.cfg.fx_folders.clone(),
             scenes: self.cfg.scenes.iter().map(|s| s.name.clone()).collect(),
             hotkeys: self.cfg.hotkeys.clone(),
@@ -464,5 +471,6 @@ pub struct Snapshot {
     pub fx_catalog: Vec<mega_fx::FxInfo>,
     pub fx_scanning: bool,
     pub fx_scanned: bool,
+    pub fx_routed: Vec<String>,
     pub fx_folders: Vec<String>,
 }

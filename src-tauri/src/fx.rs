@@ -29,6 +29,9 @@ struct Live {
     failed: Arc<AtomicBool>,
     name: String,
     has_editor: bool,
+    stats: Arc<mega_fx::Stats>,
+    /// Contadores (procesados, ocupados, cambiados) en la revisión anterior.
+    last: (u64, u64, u64),
 }
 
 /// Lo que hay en una cadena ahora mismo: para no reconstruirla si nada ha cambiado.
@@ -105,6 +108,8 @@ impl FxManager {
                                     failed: Arc::new(AtomicBool::new(false)),
                                     name: l.name,
                                     has_editor: l.has_editor,
+                                    stats: Arc::default(),
+                                    last: (0, 0, 0),
                                 },
                             );
                         }
@@ -180,12 +185,36 @@ impl FxManager {
                         status: "error",
                         has_editor: false,
                         error: Some(e.clone()),
+                        audio: "none",
                     }
-                } else if let Some(l) = self.live.get(&s.uid) {
+                } else if let Some(l) = self.live.get_mut(&s.uid) {
                     l.bypass.store(s.bypass, Ordering::Relaxed);
                     sig.push((s.uid, s.bypass));
-                    slots.push(Slot::shared(l.plugin.clone(), l.bypass.clone(), l.failed.clone()));
+                    slots.push(Slot::shared(
+                        l.plugin.clone(),
+                        l.bypass.clone(),
+                        l.failed.clone(),
+                        l.stats.clone(),
+                    ));
+                    let now = (
+                        l.stats.processed.load(Ordering::Relaxed),
+                        l.stats.skipped.load(Ordering::Relaxed),
+                        l.stats.changed.load(Ordering::Relaxed),
+                    );
+                    let before = std::mem::replace(&mut l.last, now);
+                    let audio = if s.bypass {
+                        "none"
+                    } else if now.2 > before.2 {
+                        "changed"
+                    } else if now.0 > before.0 {
+                        "same"
+                    } else if now.1 > before.1 {
+                        "busy"
+                    } else {
+                        "none"
+                    };
                     FxLive {
+                        audio,
                         status: if l.failed.load(Ordering::Relaxed) {
                             "failed"
                         } else {
@@ -199,6 +228,7 @@ impl FxManager {
                         status: "loading",
                         has_editor: false,
                         error: None,
+                        audio: "none",
                     }
                 };
                 if m.fx_live.get(&s.uid) != Some(&status) {
