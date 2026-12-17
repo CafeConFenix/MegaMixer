@@ -288,6 +288,14 @@ fn disconnect(app: AppHandle, source: String, output: String) {
     with_model(&app, |m, _| m.disconnect(&source, &output));
 }
 
+/// Orden de programas y salidas (arrastrados por el usuario).
+#[tauri::command]
+fn set_order(app: AppHandle, order: Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    let order: Vec<String> = order.into_iter().filter(|k| seen.insert(k.clone())).collect();
+    with_model(&app, |m, _| m.cfg.order = order);
+}
+
 #[tauri::command]
 fn set_link_level(app: AppHandle, source: String, output: String, value: u16) {
     with_model(&app, |m, _| m.set_link_level(&source, &output, value));
@@ -961,6 +969,7 @@ fn main() {
             connect,
             disconnect,
             set_link_level,
+            set_order,
             fx_scan,
             fx_add,
             fx_remove,

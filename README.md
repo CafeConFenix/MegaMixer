@@ -95,9 +95,13 @@ A fader at the top equals 100% (use the on-screen fader for boost). On Windows a
 - **Scenes:** set things up the way you like, then *Scenes* → *Save current as scene…*. A scene stores cables, volumes, mutes and the mic monitor. Apply it from the *Scenes* button, the tray menu or a hotkey.
 - **Hotkeys:** Settings → *Hotkeys*. Choose the action and the target, press **Record** and press the combination (it needs Ctrl, Alt, Shift or Win, or an F key). They work in all of Windows, including fullscreen games.
 
+## Reordering
+
+Drag the grip (⋮⋮) on any app or output, in the faders or in the patch bay, to put them in the order you like (keyboard: focus the grip and press the left/right arrows). The order is saved.
+
 ## VST3 effects
 
-Press **FX** under any app or the microphone to add VST3 effects (EQ, compressor, reverb…), or click a cable and choose *Effects on this cable…* to affect only that app → output path. Plugins run top to bottom before the fader; use *Open controls* to tweak a plugin in its own window. Settings are saved and restored.
+Press **FX** under any app or the microphone to add VST3 effects (EQ, compressor, reverb…), or click a cable and choose *Effects on this cable…* to affect only that app → output path. Plugins run top to bottom before the fader (type in the search box to find one by name); use *Open controls* to tweak a plugin in its own window. Settings are saved and restored.
 
 - Apps with effects work best with a [parking device](#boost-and-multiple-outputs-the-parking-device); without one, Mega Mixer mutes the app's own session and plays the processed copy. The microphone is only heard with *Listen* on.
 - Only VST3 effects (no VST2, no instruments). Standard VST3 folders are scanned; you can add more.
@@ -150,8 +154,8 @@ All interface text lives in `ui/i18n.js`. Copy the `en` block, change its key (f
 GitHub Actions does it on every push to `main` (`.github/workflows/build.yml`), producing x64 and ARM64 installers. To publish a release, push a tag:
 
 ```bash
-git tag v0.2.9
-git push origin v0.2.9
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 Locally (you need Rust and Node.js):

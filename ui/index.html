@@ -187,7 +187,10 @@
     <p class="help fx-warn" id="fxRoute" hidden></p>
     <ul class="fx-list" id="fxList"></ul>
     <div class="fx-add">
-      <select id="fxAdd" data-i18n-aria="fx.add"></select>
+      <div class="fx-find">
+        <input type="search" id="fxSearch" autocomplete="off" spellcheck="false">
+        <select id="fxAdd" size="7" data-i18n-aria="fx.add"></select>
+      </div>
       <button class="btn primary" id="fxAddBtn" data-i18n="fx.add"></button>
       <button class="btn" id="fxScan" data-i18n="fx.scan"></button>
     </div>

@@ -130,6 +130,8 @@ pub struct Config {
     /// Nivel de envío de cada cable (fuente → salida), 0..=100. Sin entrada = 100.
     pub link_levels: BTreeMap<String, u16>,
     pub known_apps: BTreeSet<String>,
+    /// Orden elegido por el usuario para programas y salidas (claves de fuente e ids de salida).
+    pub order: Vec<String>,
     pub monitor: bool,
     pub mic_device: Option<String>,
     pub parking: ParkingCfg,
@@ -169,6 +171,7 @@ impl Default for Config {
             mutes: BTreeSet::new(),
             link_levels: BTreeMap::new(),
             known_apps: BTreeSet::new(),
+            order: Vec::new(),
             monitor: false,
             mic_device: None,
             parking: ParkingCfg::None,

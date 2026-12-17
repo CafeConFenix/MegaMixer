@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- Reorder apps and outputs: drag the grip (⋮⋮) on a strip or a patch bay node, or focus it and press the left/right arrow keys. The order is saved and is the same in the faders and in the patch bay.
+- Search by name (and vendor) in the VST3 plugin list; press Enter or double-click to add.
+
 ## 0.2.9
 
 - Safe mode for VST: if Mega Mixer did not close cleanly last time (a plugin crashed it), every plugin starts switched off and is not loaded; turn them back on one by one. The first start after this update also starts with plugins off. Plugins that are switched off are no longer loaded, which also saves memory.

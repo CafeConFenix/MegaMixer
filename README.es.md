@@ -95,6 +95,10 @@ Un fader al máximo equivale a 100 % (para el boost, usa el fader de la pantalla
 - **Escenas:** déjalo todo como te guste y pulsa *Escenas* → *Guardar la actual como escena…*. Una escena guarda cables, volúmenes, silencios y la escucha del micro. Actívala desde el botón *Escenas*, el menú de la bandeja o un atajo.
 - **Atajos:** Ajustes → *Atajos de teclado*. Elige la acción y el destino, pulsa **Grabar** y pulsa la combinación (necesita Ctrl, Alt, Mayús o Win, o una tecla F). Funcionan en todo Windows, también en juegos a pantalla completa.
 
+## Ordenar
+
+Arrastra la agarradera (⋮⋮) de cualquier programa o salida, en los faders o en el patch bay, para ponerlos en el orden que quieras (con teclado: enfoca la agarradera y usa las flechas izquierda y derecha). El orden se guarda.
+
 ## Efectos VST3
 
 Pulsa **FX** bajo cualquier programa o el micrófono para añadir efectos VST3 (ecualizador, compresor, reverb…), o pulsa un cable y elige *Efectos de este cable…* para afectar solo a ese camino programa → salida. Los plugins actúan de arriba abajo antes del fader; *Abrir mandos* abre la ventana del plugin. Los ajustes se guardan.
@@ -150,8 +154,8 @@ Todos los textos de la interfaz están en `ui/i18n.js`. Copia el bloque `en`, ca
 Lo hace GitHub Actions solo en cada subida a `main` (`.github/workflows/build.yml`) y genera instaladores x64 y ARM64. Para publicar una versión, crea una etiqueta:
 
 ```bash
-git tag v0.2.9
-git push origin v0.2.9
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 En tu PC (necesitas Rust y Node.js):

@@ -328,6 +328,7 @@ impl Model {
                 .filter_map(|(k, v)| k.split_once('\u{1f}').map(|(s, o)| (s.to_string(), o.to_string(), *v)))
                 .collect(),
             monitor: self.cfg.monitor,
+            order: self.cfg.order.clone(),
             settings: SettingsDto {
                 autostart: self.autostart,
                 start_minimized: self.cfg.start_minimized,
@@ -461,6 +462,7 @@ pub struct Snapshot {
     pub links: Vec<(String, String)>,
     /// Cables con nivel por debajo de 100: (fuente, salida, nivel).
     pub levels: Vec<(String, String, u16)>,
+    pub order: Vec<String>,
     pub monitor: bool,
     pub settings: SettingsDto,
     pub goxlr: GoxlrDto,

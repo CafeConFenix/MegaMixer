@@ -255,6 +255,7 @@ function strip({ key, target, name, sub, icon, iconBg, iconImg, color, vol, max,
     };
     s.insertBefore(l, s.querySelector('.dests'));
   }
+  addGrip(s, key, name, master ? 'out' : 'src', s.querySelector('.strip-name'));
   if (!master) {
     const fb = fxButton(key, name);
     s.insertBefore(fb, s.querySelector('.dests'));
@@ -351,19 +352,32 @@ function renderFx() {
   nr.hidden = !slots.length || (S.fx_routed || []).includes(src);
   nr.textContent = t(src === 'mic' ? 'fx.noRouteMic' : 'fx.noRoute');
   $('#fxSafe').hidden = !S.fx_safe || !slots.length;
-  const sel = $('#fxAdd');
-  const keep = sel.value;
+  $('#fxSearch').placeholder = t('fx.search');
+  $('#fxSearch').setAttribute('aria-label', t('fx.search'));
+  fillCatalog();
   const cat = S.fx_catalog || [];
-  sel.innerHTML = cat.length
-    ? cat.map((c, i) => `<option value="${i}">${esc(c.name)}${c.vendor ? ' · ' + esc(c.vendor) : ''}</option>`).join('')
-    : `<option value="">${esc(t(S.fx_scanning ? 'fx.scanning' : 'fx.noneFound'))}</option>`;
-  if (keep && cat[keep]) sel.value = keep;
-  $('#fxAddBtn').disabled = !cat.length;
   $('#fxScan').disabled = !!S.fx_scanning;
   $('#fxScanInfo').textContent = S.fx_scanning ? t('fx.scanning') : (S.fx_scanned ? t('fx.found', { n: cat.length }) : '');
   const ta = $('#fxFolders');
   if (document.activeElement !== ta) ta.value = (S.fx_folders || []).join('\n');
 }
+function fillCatalog() {
+  const sel = $('#fxAdd');
+  const keep = sel.value;
+  const cat = S.fx_catalog || [];
+  const q = $('#fxSearch').value.trim().toLowerCase();
+  const rows = cat.map((c, i) => [c, i])
+    .filter(([c]) => !q || c.name.toLowerCase().includes(q) || (c.vendor || '').toLowerCase().includes(q));
+  sel.innerHTML = rows.length
+    ? rows.map(([c, i]) => `<option value="${i}">${esc(c.name)}${c.vendor ? ' · ' + esc(c.vendor) : ''}</option>`).join('')
+    : `<option value="" disabled>${esc(t(S.fx_scanning ? 'fx.scanning' : (cat.length ? 'fx.noMatch' : 'fx.noneFound')))}</option>`;
+  if (keep && rows.some(([, i]) => String(i) === keep)) sel.value = keep;
+  else if (rows.length) sel.value = String(rows[0][1]);
+  $('#fxAddBtn').disabled = !rows.length;
+}
+$('#fxSearch').addEventListener('input', fillCatalog);
+$('#fxSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#fxAddBtn').click(); } });
+$('#fxAdd').addEventListener('dblclick', () => $('#fxAddBtn').click());
 $('#fxAddBtn').onclick = () => {
   const c = (S.fx_catalog || [])[+$('#fxAdd').value];
   if (c && fxTarget) api.call('fx_add', { target: fxTarget, path: c.path, classId: c.class_id, name: c.name });
@@ -376,18 +390,82 @@ $('#fxFoldersSave').onclick = async () => {
 $('#fxClose').onclick = () => $('#fxDialog').close();
 $('#fxDialog').addEventListener('close', () => { fxTarget = null; });
 
+/* ---------- orden de programas y salidas ---------- */
+function byOrder(list, keyOf) {
+  const pos = new Map((S.order || []).map((k, i) => [k, i]));
+  const at = x => (pos.has(keyOf(x)) ? pos.get(keyOf(x)) : 1e9);
+  return list.map((x, i) => [x, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map(p => p[0]);
+}
+function saveOrder(rowKeys) {
+  S.order = [...rowKeys, ...(S.order || []).filter(k => !rowKeys.includes(k))];
+  api.call('set_order', { order: S.order });
+  render();
+}
+let dragEl = null;
+const rowKeysOf = row => [...row.children].filter(c => c.dataset.ord).map(c => c.dataset.ord);
+function moveKey(row, key, to) {
+  const keys = rowKeysOf(row).filter(k => k !== key);
+  keys.splice(Math.max(0, Math.min(keys.length, to)), 0, key);
+  saveOrder(keys);
+}
+/* Agarradera para reordenar `el` dentro de su fila: arrastrando, o con las flechas del teclado. */
+function addGrip(el, key, name, grp, host) {
+  el.dataset.ord = key; el.dataset.grp = grp;
+  const g = document.createElement('button');
+  g.type = 'button'; g.className = 'grip'; g.textContent = '⋮⋮';
+  const label = t('order.grip', { n: name });
+  g.title = label; g.setAttribute('aria-label', label);
+  g.addEventListener('pointerdown', e => { e.stopPropagation(); el.draggable = true; });
+  g.addEventListener('pointerup', () => { el.draggable = false; });
+  g.addEventListener('click', e => e.stopPropagation());
+  g.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault(); e.stopPropagation();
+    const row = el.parentElement, i = rowKeysOf(row).indexOf(key);
+    moveKey(row, key, i + (e.key === 'ArrowLeft' ? -1 : 1));
+    requestAnimationFrame(() => document.querySelector(`[data-ord="${CSS.escape(key)}"] .grip`)?.focus());
+  });
+  (host || el).prepend(g);
+  el.addEventListener('dragstart', e => {
+    if (!el.draggable) return;
+    dragEl = el; el.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', key);
+  });
+  el.addEventListener('dragend', () => {
+    el.draggable = false; el.classList.remove('dragging'); dragEl = null;
+    document.querySelectorAll('.drop-before,.drop-after').forEach(x => x.classList.remove('drop-before', 'drop-after'));
+  });
+  const side = e => { const r = el.getBoundingClientRect(); return e.clientX < r.left + r.width / 2 ? 'before' : 'after'; };
+  el.addEventListener('dragover', e => {
+    if (!dragEl || dragEl === el || dragEl.parentElement !== el.parentElement || dragEl.dataset.grp !== grp) return;
+    e.preventDefault();
+    const s = side(e);
+    el.classList.toggle('drop-before', s === 'before'); el.classList.toggle('drop-after', s === 'after');
+  });
+  el.addEventListener('dragleave', () => el.classList.remove('drop-before', 'drop-after'));
+  el.addEventListener('drop', e => {
+    if (!dragEl || dragEl === el || dragEl.parentElement !== el.parentElement) return;
+    e.preventDefault();
+    const row = el.parentElement, from = dragEl.dataset.ord;
+    const keys = rowKeysOf(row).filter(k => k !== from);
+    const at = keys.indexOf(key) + (side(e) === 'after' ? 1 : 0);
+    keys.splice(at, 0, from);
+    saveOrder(keys);
+  });
+}
+
 function renderMixer() {
   meterEls.clear();
   const mx = $('#mixer');
   mx.innerHTML = '';
-  for (const s of S.sources) {
+  for (const s of byOrder(S.sources, x => x.key)) {
     const ic = sourceIcon(s);
     mx.append(strip({
       key: s.key, target: s.key, name: srcName(s), sub: srcSub(s), icon: ic.html, iconBg: ic.bg, iconImg: ic.img,
       color: s.kind === 'mic' ? 'var(--mic)' : 'var(--out-a)', vol: s.vol, max: s.max, mute: s.mute, isMic: s.kind === 'mic'
     }));
   }
-  for (const o of S.outputs) {
+  for (const o of byOrder(S.outputs, x => x.id)) {
     mx.append(strip({
       key: o.id, target: 'out:' + o.id, name: outName(o),
       sub: o.goxlr ? '' : (o.present ? shortDevice(o.name) || t('out.output') : t('out.disconnected')),
@@ -422,7 +500,7 @@ function node(html, cls) {
 function renderBay() {
   const ra = $('#rowApps'), ro = $('#rowOuts');
   ra.innerHTML = ''; ro.innerHTML = '';
-  for (const s of S.sources) {
+  for (const s of byOrder(S.sources, x => x.key)) {
     const ic = sourceIcon(s);
     const name = srcName(s);
     const isMic = s.kind === 'mic';
@@ -437,6 +515,7 @@ function renderBay() {
       if (e.key === 'Enter' || e.key === ' ') { selected = selected === s.key ? null : s.key; renderBay(); focusNode('src', s.key); e.preventDefault(); }
       if (e.key === 'Escape' && selected) { selected = null; renderBay(); focusNode('src', s.key); }
     });
+    addGrip(n, s.key, name, 'src');
     ra.append(n);
   }
   if (!S.sources.some(s => s.kind !== 'mic')) {
@@ -445,7 +524,7 @@ function renderBay() {
     p.textContent = t('bay.emptyApps');
     ra.prepend(p);
   }
-  for (const o of S.outputs) {
+  for (const o of byOrder(S.outputs, x => x.id)) {
     const name = outName(o);
     const dv = o.goxlr ? 'GoXLR · ' + esc(o.goxlr) : esc(shortDevice(o.name) || (o.present ? '' : t('out.disconnected')));
     const n = node(`<button class="x" aria-label="${esc(t('node.remove', { n: name }))}" title="${esc(t('node.remove', { n: name }))}">×</button><span class="port top"></span><span class="big" style="color:${outColor(o.id)}">${outputIcon(o)}</span><span class="nm">${esc(name)}</span><span class="dv">${dv}</span>`,
@@ -456,6 +535,7 @@ function renderBay() {
     n.addEventListener('click', e => { if (!e.target.closest('.x')) pick(); });
     n.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && selected && !e.target.closest('.x')) { pick(); e.preventDefault(); } });
     n.querySelector('.x').onclick = e => { e.stopPropagation(); removeOutput(o.id); };
+    addGrip(n, o.id, name, 'out');
     ro.append(n);
   }
   const hidden = S.devices.filter(d => !S.outputs.some(o => o.id === d.id));
@@ -1101,7 +1181,7 @@ function demoApi() {
     monitor: false,
     levels: [],
     settings: { autostart: true, start_minimized: true, parking: { kind: 'none' }, mic_device: null, language: null, system_language: q.get('lang') || navigator.language.slice(0, 2),
-      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.2.9', arch: 'x86_64' },
+      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.3.0', arch: 'x86_64' },
     goxlr: { enabled: true, live: { connected: false, serial: null, volumes: {} }, bindings: [], channels: gxChannels },
     midi: { enabled: true, live: { ports: [], learning: null }, bindings: [] },
     warnings: [],
@@ -1142,7 +1222,7 @@ function demoApi() {
       warnings: [{ code: 'parking_suggest', name: 'CABLE Input (VB-Audio Virtual Cable)', id: 'cable' }]
     };
   }
-  st.fx_routed = ['app:chrome.exe', 'mic']; st.fx = {}; st.fx_scanned = false; st.fx_scanning = false; st.fx_folders = [];
+  st.order = []; st.fx_routed = ['app:chrome.exe', 'mic']; st.fx = {}; st.fx_scanned = false; st.fx_scanning = false; st.fx_folders = [];
   st.fx_catalog = [
     { path: 'C:\\Program Files\\Common Files\\VST3\\ReaEQ.vst3', class_id: 'A1', name: 'ReaEQ', vendor: 'Cockos' },
     { path: 'C:\\Program Files\\Common Files\\VST3\\TDR Nova.vst3', class_id: 'B2', name: 'TDR Nova', vendor: 'Tokyo Dawn Labs' },
@@ -1164,6 +1244,7 @@ function demoApi() {
       st.links = st.links.filter(l => !(l[0] === source && l[1] === output));
       st.levels = st.levels.filter(l => !(l[0] === source && l[1] === output));
     },
+    set_order: ({ order }) => { st.order = order; },
     set_link_level: ({ source, output, value }) => {
       st.levels = st.levels.filter(l => !(l[0] === source && l[1] === output));
       if (value < 100) st.levels.push([source, output, value]);
