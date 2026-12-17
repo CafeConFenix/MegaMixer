@@ -144,6 +144,7 @@ impl Engine {
                 None
             }
         };
+        let fx = FxManager::new(shared.fx_host());
         Ok(Engine {
             shared,
             notify,
@@ -161,7 +162,7 @@ impl Engine {
             applied_policy: HashMap::new(),
             applied_volume: HashMap::new(),
             icons: HashMap::new(),
-            fx: None,
+            fx: Some(fx),
         })
     }
 
@@ -451,9 +452,6 @@ impl Engine {
                 .clone()
                 .filter(|id| m.inputs.iter().any(|d| &d.id == id));
             // Plugins: se crea el gestor solo cuando hace falta el primero.
-            if self.fx.is_none() && m.cfg.fx.values().any(|v| !v.is_empty()) {
-                self.fx = Some(FxManager::new(self.shared.fx_host()));
-            }
             if let Some(mgr) = self.fx.as_mut() {
                 mgr.sync(&mut m);
             }

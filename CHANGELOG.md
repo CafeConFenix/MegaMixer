@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6
+
+- Fix: effects added to an app that was already being copied by Mega Mixer (several outputs, boost) never received audio ("No audio reaching it"), because the running copy kept its own empty plugin chain. Chains are now shared from the start.
+
 ## 0.2.5
 
 - Fix: plugins failed with "plugin takes too long to load". All plugins used to share one control thread, so one slow or stuck plugin (Waves shells, Ozone, licence checks) blocked every other one. Each plugin now has its own thread, and the load timeout is 120 s.
