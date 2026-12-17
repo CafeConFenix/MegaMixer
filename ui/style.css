@@ -242,3 +242,4 @@ svg.cables g:hover g.badge rect{stroke:var(--danger)}
 .fx-find input{width:100%;box-sizing:border-box}
 .fx-find select{width:100%}
 .node.input .grip{left:auto;right:4px}
+.reordering,.reordering *{cursor:grabbing !important;user-select:none}

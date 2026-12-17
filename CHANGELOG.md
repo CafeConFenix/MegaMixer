@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Fix: dragging apps and outputs to reorder them showed a "not allowed" cursor and did nothing in the installed app. Reordering now uses plain pointer dragging instead of the browser's drag and drop.
+
 ## 0.3.0
 
 - Reorder apps and outputs: drag the grip (⋮⋮) on a strip or a patch bay node, or focus it and press the left/right arrow keys. The order is saved and is the same in the faders and in the patch bay.

@@ -401,22 +401,20 @@ function saveOrder(rowKeys) {
   api.call('set_order', { order: S.order });
   render();
 }
-let dragEl = null;
 const rowKeysOf = row => [...row.children].filter(c => c.dataset.ord).map(c => c.dataset.ord);
 function moveKey(row, key, to) {
   const keys = rowKeysOf(row).filter(k => k !== key);
   keys.splice(Math.max(0, Math.min(keys.length, to)), 0, key);
   saveOrder(keys);
 }
-/* Agarradera para reordenar `el` dentro de su fila: arrastrando, o con las flechas del teclado. */
+/* Agarradera para reordenar `el` dentro de su fila: arrastrando con el puntero, o con las flechas.
+   No usa el arrastrar y soltar de HTML5: dentro de la ventana de Windows no es fiable. */
 function addGrip(el, key, name, grp, host) {
   el.dataset.ord = key; el.dataset.grp = grp;
   const g = document.createElement('button');
   g.type = 'button'; g.className = 'grip'; g.textContent = '⋮⋮';
   const label = t('order.grip', { n: name });
   g.title = label; g.setAttribute('aria-label', label);
-  g.addEventListener('pointerdown', e => { e.stopPropagation(); el.draggable = true; });
-  g.addEventListener('pointerup', () => { el.draggable = false; });
   g.addEventListener('click', e => e.stopPropagation());
   g.addEventListener('keydown', e => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -425,33 +423,52 @@ function addGrip(el, key, name, grp, host) {
     moveKey(row, key, i + (e.key === 'ArrowLeft' ? -1 : 1));
     requestAnimationFrame(() => document.querySelector(`[data-ord="${CSS.escape(key)}"] .grip`)?.focus());
   });
+  g.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const row = el.parentElement;
+    const sibs = [...row.children].filter(c => c !== el && c.dataset.grp === grp && c.dataset.ord);
+    const x0 = e.clientX, y0 = e.clientY;
+    let moving = false, target = null, after = false;
+    busy++;
+    g.setPointerCapture(e.pointerId);
+    const clear = () => sibs.forEach(c => c.classList.remove('drop-before', 'drop-after'));
+    const move = ev => {
+      if (!moving && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+      if (!moving) { moving = true; el.classList.add('dragging'); document.body.classList.add('reordering'); }
+      let best = null, bd = Infinity;
+      for (const c of sibs) {
+        const r = c.getBoundingClientRect();
+        const d = Math.hypot(ev.clientX - (r.left + r.width / 2), ev.clientY - (r.top + r.height / 2));
+        if (d < bd) { bd = d; best = c; }
+      }
+      clear();
+      target = best;
+      if (best) {
+        const r = best.getBoundingClientRect();
+        after = ev.clientX >= r.left + r.width / 2;
+        best.classList.add(after ? 'drop-after' : 'drop-before');
+      }
+    };
+    const end = ev => {
+      g.removeEventListener('pointermove', move);
+      g.removeEventListener('pointerup', end);
+      g.removeEventListener('pointercancel', end);
+      clear();
+      el.classList.remove('dragging'); document.body.classList.remove('reordering');
+      const ok = moving && target && ev.type === 'pointerup';
+      if (ok) {
+        const keys = rowKeysOf(row).filter(k => k !== key);
+        keys.splice(keys.indexOf(target.dataset.ord) + (after ? 1 : 0), 0, key);
+        release();
+        saveOrder(keys);
+      } else release();
+    };
+    g.addEventListener('pointermove', move);
+    g.addEventListener('pointerup', end);
+    g.addEventListener('pointercancel', end);
+  });
   (host || el).prepend(g);
-  el.addEventListener('dragstart', e => {
-    if (!el.draggable) return;
-    dragEl = el; el.classList.add('dragging');
-    e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', key);
-  });
-  el.addEventListener('dragend', () => {
-    el.draggable = false; el.classList.remove('dragging'); dragEl = null;
-    document.querySelectorAll('.drop-before,.drop-after').forEach(x => x.classList.remove('drop-before', 'drop-after'));
-  });
-  const side = e => { const r = el.getBoundingClientRect(); return e.clientX < r.left + r.width / 2 ? 'before' : 'after'; };
-  el.addEventListener('dragover', e => {
-    if (!dragEl || dragEl === el || dragEl.parentElement !== el.parentElement || dragEl.dataset.grp !== grp) return;
-    e.preventDefault();
-    const s = side(e);
-    el.classList.toggle('drop-before', s === 'before'); el.classList.toggle('drop-after', s === 'after');
-  });
-  el.addEventListener('dragleave', () => el.classList.remove('drop-before', 'drop-after'));
-  el.addEventListener('drop', e => {
-    if (!dragEl || dragEl === el || dragEl.parentElement !== el.parentElement) return;
-    e.preventDefault();
-    const row = el.parentElement, from = dragEl.dataset.ord;
-    const keys = rowKeysOf(row).filter(k => k !== from);
-    const at = keys.indexOf(key) + (side(e) === 'after' ? 1 : 0);
-    keys.splice(at, 0, from);
-    saveOrder(keys);
-  });
 }
 
 function renderMixer() {
@@ -1181,7 +1198,7 @@ function demoApi() {
     monitor: false,
     levels: [],
     settings: { autostart: true, start_minimized: true, parking: { kind: 'none' }, mic_device: null, language: null, system_language: q.get('lang') || navigator.language.slice(0, 2),
-      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.3.0', arch: 'x86_64' },
+      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.3.1', arch: 'x86_64' },
     goxlr: { enabled: true, live: { connected: false, serial: null, volumes: {} }, bindings: [], channels: gxChannels },
     midi: { enabled: true, live: { ports: [], learning: null }, bindings: [] },
     warnings: [],
