@@ -1,6 +1,6 @@
 [package]
 name = "mega-mixer"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 description = "Lightweight per-app audio router and mixer for Windows"
 license = "MIT"
@@ -10,6 +10,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 mega-core = { path = "../core" }
+mega-fx = { path = "../fx" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"

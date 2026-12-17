@@ -54,7 +54,7 @@ fn outputs_keep_insertion_order() {
 
 // ---------- plan ----------
 fn app(outputs: &[&str], gain: u16) -> SourceView {
-    SourceView { kind: SourceKind::App, gain_pct: gain, muted: false, outputs: outputs.iter().map(|s| s.to_string()).collect() }
+    SourceView { kind: SourceKind::App, gain_pct: gain, muted: false, outputs: outputs.iter().map(|s| s.to_string()).collect(), fx: false }
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn boost_without_parking_on_single_output_is_capped_direct() {
 
 #[test]
 fn mic_follows_monitor_switch() {
-    let mic = SourceView { kind: SourceKind::Mic, gain_pct: 120, muted: false, outputs: vec!["a".into()] };
+    let mic = SourceView { kind: SourceKind::Mic, gain_pct: 120, muted: false, outputs: vec!["a".into()], fx: false };
     assert_eq!(plan_source(&mic, &Parking::None, false), Plan::Silent);
     assert_eq!(
         plan_source(&mic, &Parking::None, true),

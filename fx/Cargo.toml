@@ -1,0 +1,15 @@
+[package]
+name = "mega-fx"
+version = "0.1.0"
+edition = "2021"
+description = "VST3 effect hosting for Mega Mixer: scan, load, process chains, editor windows."
+license = "MIT"
+
+[dependencies]
+# Sin cpal (el audio lo lleva Mega Mixer) ni aislamiento en otro proceso (no hay helper en el instalador).
+vst3-host = { version = "0.12", default-features = false }
+serde = { version = "1", features = ["derive"] }
+log = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+winapi = { version = "0.3", features = ["winuser", "windef", "combaseapi", "objbase"] }

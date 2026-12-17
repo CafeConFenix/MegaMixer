@@ -143,3 +143,25 @@ fn drift_reader_pads_silence_on_underrun() {
     assert_eq!(&out[..4], &[1.0, 1.0, 1.0, 1.0]);
     assert!(out[6..].iter().all(|s| *s == 0.0));
 }
+
+#[test]
+fn base64_round_trip() {
+    use mega_core::png::{base64, base64_decode};
+    for len in 0..40usize {
+        let data: Vec<u8> = (0..len).map(|i| (i * 37 + 11) as u8).collect();
+        assert_eq!(base64_decode(&base64(&data)).as_deref(), Some(&data[..]), "len {len}");
+    }
+    assert_eq!(base64_decode("no es base64!"), None);
+}
+
+#[test]
+fn fx_forces_the_engine() {
+    use mega_core::plan::*;
+    let v = SourceView { kind: SourceKind::App, gain_pct: 100, muted: false, outputs: vec!["a".into()], fx: true };
+    // Con aparcamiento pasa por el motor aunque sea una sola salida y sin boost.
+    assert!(matches!(plan_source(&v, &Parking::Device("p".into()), false), Plan::Engine { .. }));
+    // Sin aparcamiento no se puede silenciar el original: queda directo (y la interfaz avisa).
+    assert!(matches!(plan_source(&v, &Parking::None, false), Plan::Direct { .. }));
+    let no_fx = SourceView { fx: false, ..v };
+    assert!(matches!(plan_source(&no_fx, &Parking::Device("p".into()), false), Plan::Direct { .. }));
+}

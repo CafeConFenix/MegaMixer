@@ -1,0 +1,15 @@
+# Plugin VST3 de prueba (efecto de ganancia). Basado en el ejemplo `gain` de la librería vst3 (MIT / Apache-2.0).
+# Divide el volumen entre 2: así los tests comprueban que el audio realmente pasa por el plugin.
+[package]
+name = "mega-fx-test-gain"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+vst3 = "0.3.0"
+
+[workspace]

@@ -1,12 +1,10 @@
 <p align="center"><img src="docs/media/banner.png" alt="Mega Mixer: per-app audio router for Windows" width="100%"></p>
 
 <p align="center">
-  <a href="https://github.com/CafeConFenix/MegaMixer/releases/latest"><img alt="Download" src="https://img.shields.io/badge/download-latest%20release-5aa9ff"></a>
+  <a href="../../releases/latest"><img alt="Download" src="https://img.shields.io/badge/download-latest%20release-5aa9ff"></a>
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-5aa9ff">
   <img alt="x64 and ARM64" src="https://img.shields.io/badge/arch-x64%20%7C%20ARM64-b48cff">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-5fd6a8">
-  <img alt="Downloads" src="https://img.shields.io/github/downloads/CafeConFenix/MegaMixer/total?label=downloads">
-  <img alt="Stars" src="https://img.shields.io/github/stars/CafeConFenix/MegaMixer?style=flat&label=stars">
 </p>
 
 <p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
@@ -22,7 +20,7 @@ A lightweight per-app audio router and mixer for Windows 11 and Windows 10.
 - **Scenes**: save every cable and volume as *Gaming*, *Streaming*… and switch from the tray or a hotkey.
 - **Global hotkeys** that work inside games: mute, volume up/down, switch scene, show the window.
 - **Compact view** that keeps just the faders, and the real icon of every app.
-- **Patch bay**: drag a cable from an app to an output to connect it; click the cable to remove it.
+- **Patch bay**: drag a cable from an app to an output to connect it; click a cable to set its **own level** or remove it.
 - Works with **any sound hardware**: onboard audio, USB headsets, Bluetooth, HDMI/TV, audio interfaces, virtual cables. Plug something in and it shows up; unplug it and its apps fall back to the Windows default output until it returns.
 - **MIDI controllers** of any brand (nanoKONTROL, X-Touch Mini, MIDImix…) can drive faders and mutes with *Learn*.
 - **GoXLR integration** through GoXLR Utility: physical and on-screen faders move together.
@@ -42,8 +40,8 @@ A lightweight per-app audio router and mixer for Windows 11 and Windows 10.
 ## Install
 
 1. Download the installer from the repository's **Releases** page:
-   - `Mega.Mixer_<version>_x64-setup.exe` for most PCs (Intel/AMD);
-   - `Mega.Mixer_<version>_arm64-setup.exe` for ARM laptops (Snapdragon / Copilot+ PCs).
+   - `Mega Mixer_x.y.z_x64-setup.exe` for most PCs (Intel/AMD);
+   - `Mega Mixer_x.y.z_arm64-setup.exe` for ARM laptops (Snapdragon / Copilot+ PCs).
 2. Run it. It installs for your user only and doesn't need administrator rights.
 3. The window opens the first time. After that it starts with Windows in the tray (next to the clock).
 
@@ -64,7 +62,8 @@ No sound card? Mega Mixer still runs: it shows what to plug in and picks the dev
 ## Usage
 
 - **Connect:** drag from the dot under an app to an output. Or click the app, then the output (keyboard: Enter on the app, then Enter on the output).
-- **Disconnect:** click the cable (it turns red on hover). Made a mistake? Press *Undo*.
+- **Cable level:** click a cable to set how much of that app goes to that output (for example Spotify at 100% in the stream cable but 30% in your headphones). Double-click the slider to reset it. The app's fader still controls all of its outputs.
+- **Disconnect:** click the cable, then *Remove cable* (or the output's × to remove it with all its cables). Made a mistake? Press *Undo*.
 - **Volume:** drag the fader, use the mouse wheel or the arrow keys (Shift for bigger steps). Double-click returns it to 100%.
 - **Boost:** above the 100 mark the fader turns orange. A limiter keeps it from distorting.
 - **Add outputs:** with the *Add output* box. The × on an output removes it along with its cables.
@@ -95,6 +94,15 @@ A fader at the top equals 100% (use the on-screen fader for boost). On Windows a
 
 - **Scenes:** set things up the way you like, then *Scenes* → *Save current as scene…*. A scene stores cables, volumes, mutes and the mic monitor. Apply it from the *Scenes* button, the tray menu or a hotkey.
 - **Hotkeys:** Settings → *Hotkeys*. Choose the action and the target, press **Record** and press the combination (it needs Ctrl, Alt, Shift or Win, or an F key). They work in all of Windows, including fullscreen games.
+
+## VST3 effects
+
+Press **FX** under any app or the microphone to add VST3 effects (EQ, compressor, reverb…), or click a cable and choose *Effects on this cable…* to affect only that app → output path. Plugins run top to bottom before the fader; use *Open controls* to tweak a plugin in its own window. Settings are saved and restored.
+
+- Apps with effects need a [parking device](#boost-and-multiple-outputs-the-parking-device); the microphone works directly.
+- Only VST3 effects (no VST2, no instruments). Standard VST3 folders are scanned; you can add more.
+- Windows on ARM cannot load x64 plugins. Plugins run inside Mega Mixer, so a plugin that crashes natively can take the app down (one that keeps erroring is switched off automatically).
+- There is no master chain per output: put the effect on each cable instead.
 
 ## Microphone: noise suppression and gate
 
@@ -142,8 +150,8 @@ All interface text lives in `ui/i18n.js`. Copy the `en` block, change its key (f
 GitHub Actions does it on every push to `main` (`.github/workflows/build.yml`), producing x64 and ARM64 installers. To publish a release, push a tag:
 
 ```bash
-git tag vX.Y.Z
-git push origin vX.Y.Z
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 Locally (you need Rust and Node.js):

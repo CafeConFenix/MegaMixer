@@ -60,6 +60,21 @@ impl MidiBinding {
     }
 }
 
+/// Un plugin VST3 dentro de una cadena.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct FxSlotCfg {
+    /// Identificador estable (sirve para saber qué plugin está cargado y guardar su estado).
+    pub uid: u64,
+    pub path: String,
+    pub class_id: String,
+    pub name: String,
+    pub bypass: bool,
+    /// Estado del plugin en base64; vacío = ajustes por defecto.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub state: String,
+}
+
 /// Una escena guarda cables, volúmenes y silencios para cambiar de golpe ("Jugando", "Directo"...).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default)]
@@ -69,6 +84,10 @@ pub struct Scene {
     pub volumes: BTreeMap<String, u16>,
     pub mutes: BTreeSet<String>,
     pub monitor: bool,
+    /// Nivel de cada cable (0..=100); los que no aparecen están al 100 %.
+    pub link_levels: BTreeMap<String, u16>,
+    /// Cadenas de plugins (clave: fuente o cable).
+    pub fx: BTreeMap<String, Vec<FxSlotCfg>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -108,6 +127,8 @@ pub struct Config {
     /// Volumen de cada fuente, 0..=200.
     pub volumes: BTreeMap<String, u16>,
     pub mutes: BTreeSet<String>,
+    /// Nivel de envío de cada cable (fuente → salida), 0..=100. Sin entrada = 100.
+    pub link_levels: BTreeMap<String, u16>,
     pub known_apps: BTreeSet<String>,
     pub monitor: bool,
     pub mic_device: Option<String>,
@@ -131,6 +152,12 @@ pub struct Config {
     pub compact: bool,
     /// Buscar versiones nuevas en GitHub al arrancar.
     pub check_updates: bool,
+    /// Cadenas de plugins VST3. La clave es una fuente ("app:discord.exe", "mic") o un cable
+    /// (`link_key(fuente, salida)`); los plugins se aplican en orden.
+    pub fx: BTreeMap<String, Vec<FxSlotCfg>>,
+    /// Carpetas extra donde buscar plugins VST3 (además de las estándar de Windows).
+    pub fx_folders: Vec<String>,
+    pub next_fx_uid: u64,
 }
 
 impl Default for Config {
@@ -140,6 +167,7 @@ impl Default for Config {
             links: Vec::new(),
             volumes: BTreeMap::new(),
             mutes: BTreeSet::new(),
+            link_levels: BTreeMap::new(),
             known_apps: BTreeSet::new(),
             monitor: false,
             mic_device: None,
@@ -157,13 +185,69 @@ impl Default for Config {
             mic_gate: false,
             compact: false,
             check_updates: true,
+            fx: BTreeMap::new(),
+            fx_folders: Vec::new(),
+            next_fx_uid: 1,
         }
     }
+}
+
+/// Clave de un cable en `link_levels`.
+pub fn link_key(source: &str, output: &str) -> String {
+    format!("{source}\u{1f}{output}")
 }
 
 impl Config {
     pub fn volume(&self, key: &str) -> u16 {
         self.volumes.get(key).copied().unwrap_or(100)
+    }
+
+    pub fn link_level(&self, source: &str, output: &str) -> u16 {
+        self.link_levels.get(&link_key(source, output)).copied().unwrap_or(100)
+    }
+
+    /// ¿Hay algún plugin activo (sin bypass) en la cadena `target`?
+    pub fn fx_active(&self, target: &str) -> bool {
+        self.fx.get(target).is_some_and(|c| c.iter().any(|s| !s.bypass))
+    }
+
+    /// Añade un plugin al final de la cadena y devuelve su identificador.
+    pub fn add_fx(&mut self, target: &str, path: &str, class_id: &str, name: &str) -> u64 {
+        let uid = self.next_fx_uid.max(1);
+        self.next_fx_uid = uid + 1;
+        self.fx.entry(target.to_string()).or_default().push(FxSlotCfg {
+            uid,
+            path: path.to_string(),
+            class_id: class_id.to_string(),
+            name: name.to_string(),
+            bypass: false,
+            state: String::new(),
+        });
+        uid
+    }
+
+    pub fn fx_slot_mut(&mut self, uid: u64) -> Option<&mut FxSlotCfg> {
+        self.fx.values_mut().flatten().find(|s| s.uid == uid)
+    }
+
+    pub fn remove_fx(&mut self, uid: u64) {
+        for chain in self.fx.values_mut() {
+            chain.retain(|s| s.uid != uid);
+        }
+        self.fx.retain(|_, c| !c.is_empty());
+    }
+
+    /// Mueve un plugin una posición (`-1` hacia el principio, `1` hacia el final).
+    pub fn move_fx(&mut self, uid: u64, dir: i32) {
+        for chain in self.fx.values_mut() {
+            if let Some(i) = chain.iter().position(|s| s.uid == uid) {
+                let j = i as i64 + dir.signum() as i64;
+                if j >= 0 && (j as usize) < chain.len() {
+                    chain.swap(i, j as usize);
+                }
+                return;
+            }
+        }
     }
 
     pub fn muted(&self, key: &str) -> bool {
@@ -178,6 +262,8 @@ impl Config {
             volumes: self.volumes.clone(),
             mutes: self.mutes.clone(),
             monitor: self.monitor,
+            link_levels: self.link_levels.clone(),
+            fx: self.fx.clone(),
         };
         match self.scenes.iter_mut().find(|s| s.name == name) {
             Some(s) => *s = scene,
@@ -194,6 +280,13 @@ impl Config {
         self.volumes = s.volumes;
         self.mutes = s.mutes;
         self.monitor = s.monitor;
+        self.link_levels = s.link_levels;
+        // Los plugins de la escena se cargan de nuevo (con el estado que tenían al guardarla).
+        self.fx = s.fx;
+        for slot in self.fx.values_mut().flatten() {
+            slot.uid = self.next_fx_uid;
+            self.next_fx_uid += 1;
+        }
         for (_, o) in &self.links {
             if !self.visible_outputs.contains(o) {
                 self.visible_outputs.push(o.clone());

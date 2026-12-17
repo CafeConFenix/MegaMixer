@@ -117,17 +117,39 @@ impl MicProcessor {
 pub struct Route {
     stop: Arc<AtomicBool>,
     gain: Arc<AtomicU32>,
+    /// Nivel de cada salida (ganancia lineal ≤ 1), en el mismo orden que `outputs`.
+    levels: Vec<Arc<AtomicU32>>,
     peak: Arc<AtomicU32>,
     failed: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
 }
 
+/// Cadenas de plugins de una ruta: una para toda la fuente y una por cable (en el orden de las salidas).
+#[derive(Clone)]
+pub struct RouteFx {
+    pub source: Arc<mega_fx::Chain>,
+    pub cables: Vec<Arc<mega_fx::Chain>>,
+}
+
+impl RouteFx {
+    pub fn none(outputs: usize) -> RouteFx {
+        RouteFx {
+            source: mega_fx::Chain::new(),
+            cables: (0..outputs).map(|_| mega_fx::Chain::new()).collect(),
+        }
+    }
+}
+
 impl Route {
-    pub fn start(source: Source, outputs: Vec<String>, gain: f32) -> Route {
+    pub fn start(source: Source, outputs: Vec<String>, gain: f32, fx: RouteFx) -> Route {
         let stop = Arc::new(AtomicBool::new(false));
         let gain_a = Arc::new(AtomicU32::new(gain.to_bits()));
         let peak_a = Arc::new(AtomicU32::new(0));
         let failed = Arc::new(AtomicBool::new(false));
+        let levels: Vec<Arc<AtomicU32>> = outputs
+            .iter()
+            .map(|_| Arc::new(AtomicU32::new(1f32.to_bits())))
+            .collect();
         let fifos: Vec<Arc<Mutex<Fifo>>> = outputs
             .iter()
             .map(|_| Arc::new(Mutex::new(Fifo::new(MAX_SAMPLES))))
@@ -146,9 +168,10 @@ impl Route {
         }
         {
             let (stop, failed, g, p) = (stop.clone(), failed.clone(), gain_a.clone(), peak_a.clone());
+            let lv = levels.clone();
             threads.push(std::thread::spawn(move || {
                 let _com = ComGuard::init();
-                if let Err(e) = capture_loop(&source, &fifos, &stop, &g, &p) {
+                if let Err(e) = capture_loop(&source, &fifos, &lv, &fx, &stop, &g, &p) {
                     crate::log(&format!("captura {source:?}: {e}"));
                     failed.store(true, Ordering::Relaxed);
                 }
@@ -157,6 +180,7 @@ impl Route {
         Route {
             stop,
             gain: gain_a,
+            levels,
             peak: peak_a,
             failed,
             threads,
@@ -165,6 +189,14 @@ impl Route {
 
     pub fn set_gain(&self, gain: f32) {
         self.gain.store(gain.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Pone el nivel de cada salida; las que falten en `levels` se quedan al máximo.
+    pub fn set_levels(&self, levels: &[f32]) {
+        for (i, a) in self.levels.iter().enumerate() {
+            let v = levels.get(i).copied().unwrap_or(1.0).clamp(0.0, 1.0);
+            a.store(v.to_bits(), Ordering::Relaxed);
+        }
     }
 
     /// Pico del último bloque (ya con ganancia), y lo pone a cero.
@@ -220,6 +252,8 @@ impl Drop for Event {
 fn capture_loop(
     source: &Source,
     fifos: &[Arc<Mutex<Fifo>>],
+    levels: &[Arc<AtomicU32>],
+    fx: &RouteFx,
     stop: &AtomicBool,
     gain: &AtomicU32,
     peak_out: &AtomicU32,
@@ -266,6 +300,8 @@ fn capture_loop(
     unsafe { client.Start()? };
 
     let mut block: Vec<f32> = Vec::with_capacity(RATE as usize / 10 * CHANNELS);
+    let mut scaled: Vec<f32> = Vec::with_capacity(RATE as usize / 10 * CHANNELS);
+    let mut scratch = mega_fx::Scratch::default();
     let mut mic_fx = match source {
         Source::Mic(_, fx) => MicProcessor::new(*fx),
         Source::Process(_) => None,
@@ -295,6 +331,8 @@ fn capture_loop(
             if let Some(p) = mic_fx.as_mut() {
                 p.process(&mut block);
             }
+            // Efectos de la fuente: antes del fader, así el fader actúa después de ellos.
+            fx.source.process(&mut scratch, &mut block);
 
             apply_gain(&mut block, f32::from_bits(gain.load(Ordering::Relaxed)));
             let p = peak(&block);
@@ -302,9 +340,22 @@ fn capture_loop(
             if p > prev {
                 peak_out.store(p.to_bits(), Ordering::Relaxed);
             }
-            for f in fifos {
+            for (i, (f, lv)) in fifos.iter().zip(levels).enumerate() {
+                let l = f32::from_bits(lv.load(Ordering::Relaxed));
+                let cable = fx.cables.get(i).filter(|c| !c.is_idle());
+                // Los plugins se ejecutan fuera del candado de la cola.
+                let out: &[f32] = if l >= 1.0 && cable.is_none() {
+                    &block
+                } else {
+                    scaled.clear();
+                    scaled.extend(block.iter().map(|s| s * l));
+                    if let Some(c) = cable {
+                        c.process(&mut scratch, &mut scaled);
+                    }
+                    &scaled
+                };
                 if let Ok(mut f) = f.lock() {
-                    f.push(&block);
+                    f.push(out);
                 }
             }
         }

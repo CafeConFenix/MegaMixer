@@ -3,7 +3,8 @@
 //!
 //! Está pensado para cualquier PC: sin tarjeta de sonido, sin micrófono, con el servicio de
 //! audio de Windows parado o con dispositivos que se conectan y desconectan en cualquier momento.
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -11,12 +12,13 @@ use std::time::{Duration, Instant};
 use mega_core::gain::fader_to_gain;
 use mega_core::plan::{plan_source, Parking, Plan, SourceKind, SourceView};
 
-use crate::config::ParkingCfg;
+use crate::config::{link_key, Config, ParkingCfg};
+use crate::fx::FxManager;
 use crate::model::{AppLive, DeviceInfo, Shared, Warning, MIC_KEY, OUT_PREFIX};
 use crate::win::devices::{self, Endpoint};
 use crate::win::policy::PolicyConfig;
-use crate::win::sessions::{self, Session};
-use crate::win::stream::{MicFx, Route, Source};
+use crate::win::sessions::{self, Session, SessionCache};
+use crate::win::stream::{MicFx, Route, RouteFx, Source};
 use crate::win::{icons, ComGuard};
 use crate::SYSTEM_KEY;
 
@@ -35,7 +37,10 @@ pub enum Notify {
 
 pub type Notifier = Arc<dyn Fn(Notify) + Send + Sync>;
 
+/// Con la ventana a la vista: medidores a ~15 por segundo.
 const TICK: Duration = Duration::from_millis(66);
+/// Con la ventana escondida: solo se revisan programas y dispositivos.
+const HIDDEN_TICK: Duration = Duration::from_millis(500);
 const RECONCILE_EVERY: u32 = 8;
 const DEVICES_EVERY: Duration = Duration::from_secs(3);
 const RETRY_AFTER: Duration = Duration::from_secs(5);
@@ -81,6 +86,11 @@ struct RouteSpec {
     outputs: Vec<String>,
 }
 
+/// ¿Hay algún plugin activo en la fuente o en alguno de sus cables?
+fn has_fx(cfg: &Config, key: &str, outputs: &[String]) -> bool {
+    cfg.fx_active(key) || outputs.iter().any(|o| cfg.fx_active(&link_key(key, o)))
+}
+
 struct LiveRoute {
     spec: RouteSpec,
     route: Route,
@@ -97,6 +107,8 @@ struct Todo {
     key: String,
     action: Action,
     idx: Vec<usize>,
+    /// Ganancia de cada cable de salida, en el mismo orden que las salidas presentes del plan.
+    levels: Vec<f32>,
 }
 
 struct Engine {
@@ -108,6 +120,7 @@ struct Engine {
     endpoints: HashMap<String, Endpoint>,
     last_devices: Option<Instant>,
     sessions: Vec<Session>,
+    session_cache: SessionCache,
     routes: HashMap<String, LiveRoute>,
     retry_at: HashMap<String, Instant>,
     /// Rutas que fallaron (se avisa en pantalla con el nombre del programa).
@@ -117,6 +130,8 @@ struct Engine {
     applied_volume: HashMap<u32, (u32, bool)>,
     /// Iconos ya buscados (también los que no se encontraron, para no repetir).
     icons: HashMap<String, Option<String>>,
+    /// Plugins VST3; no existe hasta que hay algún efecto configurado.
+    fx: Option<FxManager>,
 }
 
 impl Engine {
@@ -138,6 +153,7 @@ impl Engine {
             endpoints: HashMap::new(),
             last_devices: None,
             sessions: Vec::new(),
+            session_cache: SessionCache::default(),
             routes: HashMap::new(),
             retry_at: HashMap::new(),
             failed: BTreeSet::new(),
@@ -145,14 +161,17 @@ impl Engine {
             applied_policy: HashMap::new(),
             applied_volume: HashMap::new(),
             icons: HashMap::new(),
+            fx: None,
         })
     }
 
     fn run(&mut self, rx: mpsc::Receiver<Cmd>) {
         let mut tick: u32 = 0;
+        let mut last_steps: Vec<(String, u32)> = Vec::new();
         loop {
             let mut force = false;
-            let first = match rx.recv_timeout(TICK) {
+            let visible = self.shared.ui_visible.load(Ordering::Relaxed);
+            let first = match rx.recv_timeout(if visible { TICK } else { HIDDEN_TICK }) {
                 Ok(c) => Some(c),
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => {
@@ -186,18 +205,33 @@ impl Engine {
                         force = true;
                     }
                     Cmd::Shutdown(ack) => {
+                        self.collect_fx();
                         self.restore();
                         let _ = ack.send(());
                         return;
                     }
                 }
             }
-            if force || tick % RECONCILE_EVERY == 0 {
+            // Escondida, cada vuelta ya dura medio segundo: se revisa en todas.
+            let visible = self.shared.ui_visible.load(Ordering::Relaxed);
+            if force || !visible || tick % RECONCILE_EVERY == 0 {
                 self.reconcile();
                 (self.notify)(Notify::State);
             }
-            let levels = self.meters();
-            (self.notify)(Notify::Meters(levels));
+            if visible {
+                let levels = self.meters();
+                // La interfaz dibuja 18 escalones: si ninguno cambia, no se le manda nada.
+                let steps: Vec<(String, u32)> = levels
+                    .iter()
+                    .map(|(k, v)| (k.clone(), (v.clamp(0.0, 1.0) * 18.0).round() as u32))
+                    .collect();
+                if steps != last_steps {
+                    last_steps = steps;
+                    (self.notify)(Notify::Meters(levels));
+                }
+            } else {
+                last_steps.clear();
+            }
             tick = tick.wrapping_add(1);
         }
     }
@@ -226,7 +260,10 @@ impl Engine {
 
     fn reconcile(&mut self) {
         let inputs = self.refresh_devices();
-        self.sessions = sessions::list(&self.en, &self.outputs);
+        self.sessions = sessions::list(&self.en, &self.outputs, &mut self.session_cache);
+        let live: HashSet<u32> = self.sessions.iter().map(|s| s.pid).collect();
+        self.applied_policy.retain(|pid, _| live.contains(pid));
+        self.applied_volume.retain(|pid, _| live.contains(pid));
 
         // Agrupa sesiones por programa.
         let mut groups: BTreeMap<String, (String, Vec<usize>)> = BTreeMap::new();
@@ -255,6 +292,7 @@ impl Engine {
 
         let mut todo: Vec<Todo> = Vec::new();
         let mic_plan;
+        let mic_levels: Vec<f32>;
         let mic_device;
         let mic_fx;
         let mut save = None;
@@ -328,8 +366,12 @@ impl Engine {
                     gain_pct: m.cfg.volume(key),
                     muted: m.cfg.muted(key),
                     outputs: pb.outputs_of(key).into_iter().filter(present).collect(),
+                    fx: has_fx(&m.cfg, key, &pb.outputs_of(key)),
                 };
-                if parking == Parking::None && key != SYSTEM_KEY && (view.gain_pct > 100 || view.outputs.len() > 1) {
+                if parking == Parking::None
+                    && key != SYSTEM_KEY
+                    && (view.gain_pct > 100 || view.outputs.len() > 1 || view.fx)
+                {
                     needs_parking.push(name.clone());
                 }
                 let action = if view.outputs.is_empty() && pb.has_any(key) && !view.muted {
@@ -337,10 +379,16 @@ impl Engine {
                 } else {
                     Action::Plan(plan_source(&view, &parking, true))
                 };
+                let levels = view
+                    .outputs
+                    .iter()
+                    .map(|o| fader_to_gain(m.cfg.link_level(key, o)))
+                    .collect();
                 todo.push(Todo {
                     key: key.clone(),
                     action,
                     idx: idx.clone(),
+                    levels,
                 });
             }
             if !needs_parking.is_empty() {
@@ -381,8 +429,14 @@ impl Engine {
                 gain_pct: m.cfg.volume(MIC_KEY),
                 muted: m.cfg.muted(MIC_KEY) || !has_mic,
                 outputs: pb.outputs_of(MIC_KEY).into_iter().filter(present).collect(),
+                fx: has_fx(&m.cfg, MIC_KEY, &pb.outputs_of(MIC_KEY)),
             };
             mic_plan = plan_source(&mic_view, &Parking::None, m.cfg.monitor);
+            mic_levels = mic_view
+                .outputs
+                .iter()
+                .map(|o| fader_to_gain(m.cfg.link_level(MIC_KEY, o)))
+                .collect();
             mic_fx = MicFx {
                 denoise: m.cfg.mic_denoise,
                 gate: m.cfg.mic_gate,
@@ -392,6 +446,13 @@ impl Engine {
                 .mic_device
                 .clone()
                 .filter(|id| m.inputs.iter().any(|d| &d.id == id));
+            // Plugins: se crea el gestor solo cuando hace falta el primero.
+            if self.fx.is_none() && m.cfg.fx.values().any(|v| !v.is_empty()) {
+                self.fx = Some(FxManager::new(self.shared.fx_host()));
+            }
+            if let Some(mgr) = self.fx.as_mut() {
+                mgr.sync(&mut m);
+            }
             m.warnings = warnings;
             if m.cfg_dirty {
                 m.cfg_dirty = false;
@@ -403,7 +464,7 @@ impl Engine {
         }
 
         // Aplica los planes.
-        let mut wanted: HashMap<String, (RouteSpec, f32)> = HashMap::new();
+        let mut wanted: HashMap<String, (RouteSpec, f32, Vec<f32>)> = HashMap::new();
         for t in &todo {
             let system = t.key == SYSTEM_KEY;
             for &i in &t.idx {
@@ -420,7 +481,7 @@ impl Engine {
                         if !system {
                             self.set_policy(pid, Some(output));
                         }
-                        self.set_session(i, *volume, false);
+                        self.set_session(i, volume * t.levels.first().copied().unwrap_or(1.0), false);
                     }
                     Action::Plan(Plan::Engine { outputs, park, .. }) => match park {
                         Parking::Device(id) => {
@@ -441,7 +502,7 @@ impl Engine {
                         if !system {
                             self.set_policy(pid, Some(primary));
                         }
-                        self.set_session(i, *primary_volume, false);
+                        self.set_session(i, primary_volume * t.levels.first().copied().unwrap_or(1.0), false);
                     }
                 }
             }
@@ -460,6 +521,7 @@ impl Engine {
                                 outputs: outputs.clone(),
                             },
                             *gain,
+                            t.levels.clone(),
                         ),
                     );
                 }
@@ -472,6 +534,7 @@ impl Engine {
                                 outputs: extra.clone(),
                             },
                             *gain,
+                            t.levels.iter().skip(1).copied().collect(),
                         ),
                     );
                 }
@@ -487,10 +550,24 @@ impl Engine {
                         outputs: outputs.clone(),
                     },
                     *gain,
+                    mic_levels.clone(),
                 ),
             );
         }
-        self.sync_routes(wanted);
+        // Cadenas de plugins de cada ruta (las de los cables siguen el orden de las salidas).
+        let mut route_fx: HashMap<String, RouteFx> = HashMap::new();
+        if let Some(mgr) = self.fx.as_mut() {
+            for (key, (spec, _, _)) in &wanted {
+                route_fx.insert(
+                    key.clone(),
+                    RouteFx {
+                        source: mgr.chain(key),
+                        cables: spec.outputs.iter().map(|o| mgr.cable_chain(key, o)).collect(),
+                    },
+                );
+            }
+        }
+        self.sync_routes(wanted, route_fx);
 
         // Limpia cachés de procesos que ya no existen.
         let alive: Vec<u32> = self.sessions.iter().map(|s| s.pid).collect();
@@ -498,10 +575,10 @@ impl Engine {
         self.applied_policy.retain(|pid, _| alive.contains(pid));
     }
 
-    fn sync_routes(&mut self, wanted: HashMap<String, (RouteSpec, f32)>) {
+    fn sync_routes(&mut self, wanted: HashMap<String, (RouteSpec, f32, Vec<f32>)>, mut fx: HashMap<String, RouteFx>) {
         self.routes.retain(|k, _| wanted.contains_key(k));
         self.failed.retain(|k| wanted.contains_key(k));
-        for (key, (spec, gain)) in wanted {
+        for (key, (spec, gain, levels)) in wanted {
             let (restart, was_failed) = match self.routes.get(&key) {
                 Some(r) => (r.spec != spec || r.route.failed(), r.route.failed()),
                 None => (true, false),
@@ -511,6 +588,7 @@ impl Engine {
             }
             if !restart {
                 self.routes[&key].route.set_gain(gain);
+                self.routes[&key].route.set_levels(&levels);
                 continue;
             }
             if let Some(t) = self.retry_at.get(&key) {
@@ -525,8 +603,21 @@ impl Engine {
                 self.retry_at.remove(&key);
                 self.failed.remove(&key);
             }
-            let route = Route::start(spec.source.clone(), spec.outputs.clone(), gain);
+            let rfx = fx.remove(&key).unwrap_or_else(|| RouteFx::none(spec.outputs.len()));
+            let route = Route::start(spec.source.clone(), spec.outputs.clone(), gain, rfx);
+            route.set_levels(&levels);
             self.routes.insert(key, LiveRoute { spec, route });
+        }
+    }
+
+    /// Al salir: guarda el estado de los plugins que se han editado.
+    fn collect_fx(&mut self) {
+        if let Some(mgr) = self.fx.as_mut() {
+            let mut m = self.shared.model.lock().unwrap();
+            mgr.collect_now(&mut m.cfg);
+            let cfg = m.cfg.clone();
+            drop(m);
+            cfg.save();
         }
     }
 

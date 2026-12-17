@@ -256,11 +256,112 @@ function strip({ key, target, name, sub, icon, iconBg, iconImg, color, vol, max,
     s.insertBefore(l, s.querySelector('.dests'));
   }
   if (!master) {
+    const fb = fxButton(key, name);
+    s.insertBefore(fb, s.querySelector('.dests'));
+  }
+  if (!master) {
     s.querySelector('.dests').innerHTML = outputsOf(key)
       .map(o => `<b style="background:${outColor(o)}" title="${esc(outNameById(o))}"></b>`).join('');
   }
   return s;
 }
+
+/* ---------- efectos VST3 ---------- */
+let fxTarget = null;   // clave de la fuente o del cable cuya cadena se edita
+const fxCount = target => (S.fx?.[target] || []).length;
+
+function fxButton(target, name) {
+  const b = document.createElement('button');
+  b.className = 'fxbtn';
+  const n = fxCount(target);
+  b.setAttribute('aria-pressed', n > 0);
+  b.innerHTML = 'FX' + (n ? `<span class="fx-badge">${n}</span>` : '');
+  const label = t('fx.open', { n: name });
+  b.title = label; b.setAttribute('aria-label', label);
+  b.onclick = () => openFx(target);
+  return b;
+}
+
+function fxTargetName(target) {
+  const [k, o] = target.split('\u001f');
+  return o ? `${srcNameByKey(k)} → ${outNameById(o)}` : srcNameByKey(k);
+}
+
+function openFx(target) {
+  closeMenu();
+  fxTarget = target;
+  if (!S.fx_scanned && !S.fx_scanning) api.call('fx_scan');
+  renderFx();
+  if (!$('#fxDialog').open) $('#fxDialog').showModal();
+}
+
+function renderFx() {
+  if (!fxTarget) return;
+  $('#fxTitle').textContent = t('fx.title', { n: fxTargetName(fxTarget) });
+  const ul = $('#fxList');
+  ul.innerHTML = '';
+  const slots = S.fx?.[fxTarget] || [];
+  if (!slots.length) {
+    const li = document.createElement('li');
+    li.className = 'muted';
+    li.textContent = t('fx.none');
+    ul.append(li);
+  }
+  slots.forEach((s, i) => {
+    const li = document.createElement('li');
+    li.className = 'fx-slot' + (s.bypass ? ' off' : '');
+    const name = document.createElement('span');
+    name.className = 'fx-name';
+    name.textContent = s.name;
+    const st = document.createElement('small');
+    st.className = 'fx-status ' + s.status;
+    st.textContent = t('fx.status.' + s.status);
+    if (s.error) st.title = s.error;
+    name.append(st);
+    const bp = document.createElement('button');
+    bp.className = 'btn small';
+    bp.setAttribute('aria-pressed', !s.bypass);
+    bp.textContent = s.bypass ? t('fx.off') : t('fx.on');
+    bp.title = t('fx.bypass', { n: s.name });
+    bp.onclick = () => api.call('fx_bypass', { uid: s.uid, on: !s.bypass });
+    const ed = smallBtn(t('fx.edit'), () => api.call('fx_open', { uid: s.uid }));
+    ed.disabled = !s.has_editor || s.status === 'loading';
+    const up = smallBtn('↑', () => api.call('fx_move', { uid: s.uid, dir: -1 }));
+    up.disabled = i === 0; up.setAttribute('aria-label', t('fx.up', { n: s.name }));
+    const dn = smallBtn('↓', () => api.call('fx_move', { uid: s.uid, dir: 1 }));
+    dn.disabled = i === slots.length - 1; dn.setAttribute('aria-label', t('fx.down', { n: s.name }));
+    const del = document.createElement('button');
+    del.className = 'icon-btn';
+    del.innerHTML = ICONS.trash;
+    del.title = t('fx.remove', { n: s.name }); del.setAttribute('aria-label', del.title);
+    del.onclick = () => api.call('fx_remove', { uid: s.uid });
+    li.append(name, bp, ed, up, dn, del);
+    ul.append(li);
+  });
+  const sel = $('#fxAdd');
+  const keep = sel.value;
+  const cat = S.fx_catalog || [];
+  sel.innerHTML = cat.length
+    ? cat.map((c, i) => `<option value="${i}">${esc(c.name)}${c.vendor ? ' · ' + esc(c.vendor) : ''}</option>`).join('')
+    : `<option value="">${esc(t(S.fx_scanning ? 'fx.scanning' : 'fx.noneFound'))}</option>`;
+  if (keep && cat[keep]) sel.value = keep;
+  $('#fxAddBtn').disabled = !cat.length;
+  $('#fxScan').disabled = !!S.fx_scanning;
+  $('#fxScanInfo').textContent = S.fx_scanning ? t('fx.scanning') : (S.fx_scanned ? t('fx.found', { n: cat.length }) : '');
+  const ta = $('#fxFolders');
+  if (document.activeElement !== ta) ta.value = (S.fx_folders || []).join('\n');
+}
+$('#fxAddBtn').onclick = () => {
+  const c = (S.fx_catalog || [])[+$('#fxAdd').value];
+  if (c && fxTarget) api.call('fx_add', { target: fxTarget, path: c.path, class_id: c.class_id, name: c.name });
+};
+$('#fxScan').onclick = () => api.call('fx_scan');
+$('#fxFoldersSave').onclick = async () => {
+  await api.call('fx_set_folders', { folders: $('#fxFolders').value.split('\n') });
+  api.call('fx_scan');
+};
+$('#fxClose').onclick = () => $('#fxDialog').close();
+$('#fxDialog').addEventListener('close', () => { fxTarget = null; });
 
 function renderMixer() {
   meterEls.clear();
@@ -381,6 +482,41 @@ const curve = ([x1, y1], [x2, y2]) => {
   return `M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}`;
 };
 
+const levelOf = (k, o) => ((S.levels || []).find(l => l[0] === k && l[1] === o) || [0, 0, 100])[2];
+const midpoint = ([x1, y1], [x2, y2]) => {
+  const dy = Math.max(60, (y2 - y1) * .55);
+  return [(x1 + 3 * x1 + 3 * x2 + x2) / 8, (y1 + 3 * (y1 + dy) + 3 * (y2 - dy) + y2) / 8];
+};
+
+function cableMenu(k, o, ev) {
+  closeMenu();
+  const m = document.createElement('div');
+  m.className = 'menu cable-menu'; m.id = 'menu'; m.setAttribute('role', 'dialog');
+  m.setAttribute('aria-label', t('cable.menuTitle', { s: srcNameByKey(k), o: outNameById(o) }));
+  const lv = levelOf(k, o);
+  m.innerHTML = `<p class="cm-title">${esc(srcNameByKey(k))} → ${esc(outNameById(o))}</p>
+    <label class="cm-row"><span>${esc(t('cable.level'))}</span><output>${lv} %</output></label>
+    <input type="range" min="0" max="100" step="1" value="${lv}" aria-label="${esc(t('cable.level'))}">
+    <p class="cm-help">${esc(t('cable.levelHelp'))}</p>
+    <hr><button data-fx="1" class="cm-fx">${esc(t('fx.cable'))}${fxCount(k + '\u001f' + o) ? ' (' + fxCount(k + '\u001f' + o) + ')' : ''}</button>
+    <button data-remove="1">${esc(t('cable.remove'))}</button>`;
+  m.style.position = 'fixed';
+  m.style.top = Math.min(ev.clientY + 10, innerHeight - 230) + 'px';
+  m.style.left = Math.max(8, Math.min(ev.clientX - 120, innerWidth - 268)) + 'px';
+  const rng = m.querySelector('input'), out = m.querySelector('output');
+  rng.oninput = () => {
+    out.textContent = rng.value + ' %';
+    api.call('set_link_level', { source: k, output: o, value: +rng.value });
+  };
+  rng.ondblclick = () => { rng.value = 100; rng.oninput(); };
+  m.querySelector('[data-fx]').onclick = () => openFx(k + '\u001f' + o);
+  m.querySelector('[data-remove]').onclick = () => { closeMenu(); toggle(k, o); };
+  m.onkeydown = e => { if (e.key === 'Escape') closeMenu(); };
+  document.body.append(m);
+  rng.focus();
+  setTimeout(() => addEventListener('pointerdown', outside), 0);
+}
+
 function drawCables() {
   const svg = $('#cables');
   svg.innerHTML = '';
@@ -397,7 +533,15 @@ function drawCables() {
     const isMic = k === 'mic';
     const label = t(isMic && !S.monitor ? 'cable.monitorOff' : 'cable.title', { s: srcNameByKey(k), o: outNameById(o) });
     g.innerHTML = `<title>${esc(label)}</title><path class="vis${isMic ? ' mic' : ''}${isLive(k) ? '' : ' off'}" d="${d}" stroke="${outColor(o)}"/><path class="hit" d="${d}"/>`;
-    g.querySelector('.hit').addEventListener('click', () => toggle(k, o));
+    g.querySelector('.hit').addEventListener('click', ev => cableMenu(k, o, ev));
+    const lvl = levelOf(k, o);
+    if (lvl < 100) {
+      const [mx, my] = midpoint(p1, p2);
+      const b = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      b.setAttribute('class', 'badge');
+      b.innerHTML = `<rect x="${mx - 19}" y="${my - 10}" width="38" height="20" rx="10"/><text x="${mx}" y="${my + 4}" text-anchor="middle">${lvl}%</text>`;
+      g.append(b);
+    }
     svg.append(g);
   }
   if (drag && drag.moved) {
@@ -564,9 +708,19 @@ function newer(a, b) {
 async function checkUpdates() {
   if (!S?.settings.check_updates || !T) return;
   try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
-    if (!r.ok) return;
-    const rel = await r.json();
+    // La ventana se crea cada vez que se abre desde la bandeja: la respuesta se guarda 6 horas.
+    let rel = null;
+    try {
+      const c = JSON.parse(localStorage.getItem('mm.update') || 'null');
+      if (c && Date.now() - c.t < 6 * 3600e3) rel = c.rel;
+    } catch (_) { /* sin almacenamiento: se pregunta siempre */ }
+    if (!rel) {
+      const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+      if (!r.ok) return;
+      const full = await r.json();
+      rel = { tag_name: full.tag_name, html_url: full.html_url, assets: (full.assets || []).map(a => ({ name: a.name, browser_download_url: a.browser_download_url })) };
+      try { localStorage.setItem('mm.update', JSON.stringify({ t: Date.now(), rel })); } catch (_) { /* da igual */ }
+    }
     if (!newer(rel.tag_name, S.settings.version)) return;
     const arch = S.settings.arch === 'aarch64' ? 'arm64' : 'x64';
     const asset = (rel.assets || []).find(a => a.name.includes(`_${arch}`) && a.name.endsWith('.exe'));
@@ -896,7 +1050,7 @@ $('#settings').addEventListener('close', () => {
   recording = false;
 });
 $('#btnMin').onclick = () => api.win().minimize();
-$('#btnClose').onclick = () => api.win().hide();
+$('#btnClose').onclick = () => api.win().close();
 
 /* ---------- arranque ---------- */
 function render() {
@@ -905,6 +1059,7 @@ function render() {
   $('#btnCompact').setAttribute('aria-pressed', S.settings.compact);
   renderWarnings();
   renderMixer();
+  if ($('#fxDialog').open) renderFx();
   renderBay();
   if ($('#settings').open && !document.activeElement?.closest('#settings select')) renderSettings();
 }
@@ -931,8 +1086,9 @@ function demoApi() {
   const gxChannels = ['Mic', 'LineIn', 'Console', 'System', 'Game', 'Chat', 'Sample', 'Music', 'Headphones', 'MicMonitor', 'LineOut'];
   const base = {
     monitor: false,
+    levels: [],
     settings: { autostart: true, start_minimized: true, parking: { kind: 'none' }, mic_device: null, language: null, system_language: q.get('lang') || navigator.language.slice(0, 2),
-      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.1.1', arch: 'x86_64' },
+      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.2.0', arch: 'x86_64' },
     goxlr: { enabled: true, live: { connected: false, serial: null, volumes: {} }, bindings: [], channels: gxChannels },
     midi: { enabled: true, live: { ports: [], learning: null }, bindings: [] },
     warnings: [],
@@ -973,11 +1129,17 @@ function demoApi() {
       warnings: [{ code: 'parking_suggest', name: 'CABLE Input (VB-Audio Virtual Cable)', id: 'cable' }]
     };
   }
+  st.fx = {}; st.fx_scanned = false; st.fx_scanning = false; st.fx_folders = [];
+  st.fx_catalog = [
+    { path: 'C:\\Program Files\\Common Files\\VST3\\ReaEQ.vst3', class_id: 'A1', name: 'ReaEQ', vendor: 'Cockos' },
+    { path: 'C:\\Program Files\\Common Files\\VST3\\TDR Nova.vst3', class_id: 'B2', name: 'TDR Nova', vendor: 'Tokyo Dawn Labs' },
+    { path: 'C:\\Program Files\\Common Files\\VST3\\ValhallaSupermassive.vst3', class_id: 'C3', name: 'ValhallaSupermassive', vendor: 'Valhalla DSP' }
+  ];
   const subs = {};
   const emit = (ev, p) => (subs[ev] || []).forEach(f => f(p));
   const clone = () => JSON.parse(JSON.stringify(st));
   const findTarget = target => target.startsWith('out:') ? st.outputs.find(o => 'out:' + o.id === target) : st.sources.find(s => s.key === target);
-  let nextCc = 1;
+  let nextCc = 1, nextFx = 1;
   const handlers = {
     get_state: clone,
     connect: ({ source, output }) => {
@@ -985,7 +1147,14 @@ function demoApi() {
       if (st.links.filter(l => l[0] === source).length >= 3) throw 'too_many_outputs';
       st.links.push([source, output]);
     },
-    disconnect: ({ source, output }) => { st.links = st.links.filter(l => !(l[0] === source && l[1] === output)); },
+    disconnect: ({ source, output }) => {
+      st.links = st.links.filter(l => !(l[0] === source && l[1] === output));
+      st.levels = st.levels.filter(l => !(l[0] === source && l[1] === output));
+    },
+    set_link_level: ({ source, output, value }) => {
+      st.levels = st.levels.filter(l => !(l[0] === source && l[1] === output));
+      if (value < 100) st.levels.push([source, output, value]);
+    },
     set_volume: ({ target, value }) => { const x = findTarget(target); if (x) x.vol = value; },
     set_mute: ({ target, mute }) => { const x = findTarget(target); if (x) x.mute = mute; },
     set_monitor: ({ on }) => { st.monitor = on; },
@@ -1023,6 +1192,16 @@ function demoApi() {
     delete_scene: ({ name }) => { st.scenes = st.scenes.filter(n => n !== name); },
     set_hotkeys: ({ hotkeys }) => { st.hotkeys = hotkeys; },
     set_mic_fx: ({ denoise, gate }) => { Object.assign(st.settings, { mic_denoise: denoise, mic_gate: gate }); },
+    fx_scan: () => {
+      st.fx_scanning = true;
+      setTimeout(() => { st.fx_scanning = false; st.fx_scanned = true; emit('state', clone()); }, 700);
+    },
+    fx_add: ({ target, name }) => { (st.fx[target] ||= []).push({ uid: nextFx++, name, bypass: false, status: 'ready', has_editor: true, error: null }); },
+    fx_remove: ({ uid }) => { for (const k of Object.keys(st.fx)) { st.fx[k] = st.fx[k].filter(s => s.uid !== uid); if (!st.fx[k].length) delete st.fx[k]; } },
+    fx_move: ({ uid, dir }) => { for (const l of Object.values(st.fx)) { const i = l.findIndex(s => s.uid === uid); if (i >= 0 && l[i + dir]) [l[i], l[i + dir]] = [l[i + dir], l[i]]; } },
+    fx_bypass: ({ uid, on }) => { for (const l of Object.values(st.fx)) for (const s of l) if (s.uid === uid) s.bypass = on; },
+    fx_open: () => { },
+    fx_set_folders: ({ folders }) => { st.fx_folders = folders.map(f => f.trim()).filter(Boolean); },
     set_compact: ({ on }) => { st.settings.compact = on; },
     set_check_updates: ({ on }) => { st.settings.check_updates = on; },
     open_url: ({ url }) => { window.open(url, '_blank', 'noopener'); },
@@ -1046,6 +1225,6 @@ function demoApi() {
   return {
     call: async (cmd, args = {}) => { const r = handlers[cmd](args); if (cmd !== 'get_state') setTimeout(() => emit('state', clone()), 0); return r; },
     on: (ev, fn) => { (subs[ev] ||= []).push(fn); },
-    win: () => ({ minimize() { }, hide() { } })
+    win: () => ({ minimize() { }, hide() { }, close() { } })
   };
 }

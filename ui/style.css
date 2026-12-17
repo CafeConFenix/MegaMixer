@@ -200,3 +200,30 @@ dialog.small{width:min(460px,calc(100% - 32px))}
 .menu .menu-empty{margin:0;padding:8px 12px;color:var(--muted);font-size:13px}
 .midi-list li.scene{grid-template-columns:1fr auto auto}
 .midi-list li code kbd+kbd{margin-left:0}
+
+/* nivel por cable */
+svg.cables g.badge{pointer-events:none}
+svg.cables g.badge rect{fill:#2a2c33;stroke:#4a4e5a;stroke-width:1}
+svg.cables g.badge text{fill:var(--fg);font-size:11px;font-weight:600}
+svg.cables g:hover g.badge rect{stroke:var(--danger)}
+.cable-menu{padding:12px;gap:6px;width:260px;box-sizing:border-box}
+.cable-menu .cm-title{margin:0;font-weight:600}
+.cable-menu .cm-row{display:flex;justify-content:space-between;color:var(--muted);font-size:13px}
+.cable-menu input[type=range]{width:100%;accent-color:var(--accent,#5aa9ff)}
+.cable-menu .cm-help{margin:0;color:var(--muted);font-size:12px;line-height:1.4}
+.cable-menu button{color:var(--danger)}
+
+.fxbtn{display:flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);color:var(--muted);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.fxbtn[aria-pressed="true"]{color:var(--bg);background:var(--accent,#5aa9ff);border-color:var(--accent,#5aa9ff)}
+.fx-badge{min-width:16px;padding:0 4px;border-radius:8px;background:var(--bg);color:var(--text,#fff);font-size:11px;text-align:center}
+.cable-menu .cm-fx{color:inherit}
+.fx-list{list-style:none;margin:8px 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.fx-slot{display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel-2)}
+.fx-slot.off .fx-name{opacity:.55}
+.fx-name{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx-status{color:var(--muted);font-size:11px}
+.fx-status.failed,.fx-status.error{color:var(--danger)}
+.fx-add{display:flex;gap:6px;flex-wrap:wrap}
+.fx-add select{flex:1;min-width:160px}
+.fx-folders textarea{width:100%;box-sizing:border-box;font:inherit;font-size:12px}
+.fx-warn{margin-top:10px}

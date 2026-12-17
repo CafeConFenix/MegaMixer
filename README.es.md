@@ -1,12 +1,10 @@
 <p align="center"><img src="docs/media/banner.es.png" alt="Mega Mixer: enrutador de audio por programa para Windows" width="100%"></p>
 
 <p align="center">
-  <a href="https://github.com/CafeConFenix/MegaMixer/releases/latest"><img alt="Descargar" src="https://img.shields.io/badge/descargar-%C3%BAltima%20versi%C3%B3n-5aa9ff"></a>
+  <a href="../../releases/latest"><img alt="Descargar" src="https://img.shields.io/badge/descargar-%C3%BAltima%20versi%C3%B3n-5aa9ff"></a>
   <img alt="Windows 10 y 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-5aa9ff">
   <img alt="x64 y ARM64" src="https://img.shields.io/badge/arch-x64%20%7C%20ARM64-b48cff">
   <img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-5fd6a8">
-  <img alt="Descargas" src="https://img.shields.io/github/downloads/CafeConFenix/MegaMixer/total?label=descargas">
-  <img alt="Estrellas" src="https://img.shields.io/github/stars/CafeConFenix/MegaMixer?style=flat&label=estrellas">
 </p>
 
 <p align="center"><a href="README.md">English</a> · <b>Español</b></p>
@@ -22,7 +20,7 @@ Enrutador y mezclador de audio por programa, ligero, para Windows 11 y Windows 1
 - **Escenas**: guarda todos los cables y volúmenes como *Jugando*, *Directo*… y cambia desde la bandeja o con un atajo.
 - **Atajos de teclado globales** que funcionan dentro de los juegos: silenciar, subir/bajar volumen, cambiar de escena, mostrar la ventana.
 - **Vista compacta** con solo los faders, y el icono real de cada programa.
-- **Patch bay**: arrastra un cable de un programa a una salida para conectarlo y pulsa el cable para quitarlo.
+- **Patch bay**: arrastra un cable de un programa a una salida para conectarlo y pulsa un cable para ajustar su **propio nivel** o quitarlo.
 - Funciona con **cualquier tarjeta o dispositivo de sonido**: audio de la placa, cascos USB, Bluetooth, HDMI/TV, interfaces de audio, cables virtuales. Enchufas algo y aparece; lo desenchufas y sus programas pasan a la salida predeterminada de Windows hasta que vuelva.
 - **Controladores MIDI** de cualquier marca (nanoKONTROL, X-Touch Mini, MIDImix…) para manejar faders y silencios con *Aprender*.
 - **Integración con la GoXLR** a través de GoXLR Utility: los faders físicos y los de la pantalla se mueven a la vez.
@@ -42,8 +40,8 @@ Enrutador y mezclador de audio por programa, ligero, para Windows 11 y Windows 1
 ## Instalación
 
 1. Descarga el instalador de la página **Releases** del repositorio:
-   - `Mega.Mixer_<versión>_x64-setup.exe` para la mayoría de PCs (Intel/AMD);
-   - `Mega.Mixer_<versión>_arm64-setup.exe` para portátiles ARM (Snapdragon / Copilot+ PC).
+   - `Mega Mixer_x.y.z_x64-setup.exe` para la mayoría de PCs (Intel/AMD);
+   - `Mega Mixer_x.y.z_arm64-setup.exe` para portátiles ARM (Snapdragon / Copilot+ PC).
 2. Ejecútalo. Se instala solo para tu usuario y no pide permisos de administrador.
 3. La primera vez se abre la ventana. A partir de ahí arranca con Windows en la bandeja (junto al reloj).
 
@@ -64,7 +62,8 @@ Para abrirlo, haz clic en el icono de la bandeja. La **X** de la ventana solo la
 ## Uso
 
 - **Conectar:** arrastra desde el punto de abajo de un programa hasta una salida. También puedes pulsar el programa y luego la salida (con teclado: Intro en el programa y luego Intro en la salida).
-- **Desconectar:** pulsa el cable (se pone rojo al pasar el ratón por encima). Si te equivocas, pulsa *Deshacer*.
+- **Nivel del cable:** pulsa un cable para ajustar cuánto de ese programa va a esa salida (por ejemplo, Spotify al 100 % en el cable del stream y al 30 % en tus cascos). Doble clic en el deslizador lo devuelve a 100 %. El fader del programa sigue mandando sobre todas sus salidas.
+- **Desconectar:** pulsa el cable y luego *Quitar cable* (o la × de la salida para quitarla con todos sus cables). Si te equivocas, pulsa *Deshacer*.
 - **Volumen:** arrastra el fader, usa la rueda del ratón o las flechas del teclado (con Mayús va de 10 en 10). Doble clic lo devuelve a 100 %.
 - **Boost:** por encima de la marca de 100, el fader se pone naranja. Hay un limitador para que no distorsione.
 - **Añadir salidas:** con el recuadro *Añadir salida*. La × de cada salida la quita junto con sus cables.
@@ -95,6 +94,15 @@ Un fader al máximo equivale a 100 % (para el boost, usa el fader de la pantalla
 
 - **Escenas:** déjalo todo como te guste y pulsa *Escenas* → *Guardar la actual como escena…*. Una escena guarda cables, volúmenes, silencios y la escucha del micro. Actívala desde el botón *Escenas*, el menú de la bandeja o un atajo.
 - **Atajos:** Ajustes → *Atajos de teclado*. Elige la acción y el destino, pulsa **Grabar** y pulsa la combinación (necesita Ctrl, Alt, Mayús o Win, o una tecla F). Funcionan en todo Windows, también en juegos a pantalla completa.
+
+## Efectos VST3
+
+Pulsa **FX** bajo cualquier programa o el micrófono para añadir efectos VST3 (ecualizador, compresor, reverb…), o pulsa un cable y elige *Efectos de este cable…* para afectar solo a ese camino programa → salida. Los plugins actúan de arriba abajo antes del fader; *Abrir mandos* abre la ventana del plugin. Los ajustes se guardan.
+
+- Los programas con efectos necesitan un dispositivo de aparcamiento; el micrófono funciona directo.
+- Solo efectos VST3 (sin VST2 ni instrumentos). Se buscan las carpetas estándar y puedes añadir más.
+- Windows ARM no carga plugins x64. Los plugins corren dentro de Mega Mixer: uno que se cuelgue puede cerrar la app (si da errores repetidos se desactiva solo).
+- No hay cadena maestra por salida: pon el efecto en cada cable.
 
 ## Micrófono: supresión de ruido y puerta
 
@@ -142,8 +150,8 @@ Todos los textos de la interfaz están en `ui/i18n.js`. Copia el bloque `en`, ca
 Lo hace GitHub Actions solo en cada subida a `main` (`.github/workflows/build.yml`) y genera instaladores x64 y ARM64. Para publicar una versión, crea una etiqueta:
 
 ```bash
-git tag vX.Y.Z
-git push origin vX.Y.Z
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 En tu PC (necesitas Rust y Node.js):

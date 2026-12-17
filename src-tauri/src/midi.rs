@@ -13,7 +13,9 @@ use mega_core::midi::{parse, MidiEvent};
 use midir::{Ignore, MidiInput, MidiInputConnection};
 
 const CLIENT: &str = "Mega Mixer";
-const SCAN_EVERY: Duration = Duration::from_secs(1);
+/// Cada cuánto se miran los controladores conectados: más a menudo solo si se están usando.
+const SCAN_IN_USE: Duration = Duration::from_secs(2);
+const SCAN_IDLE: Duration = Duration::from_secs(4);
 
 pub enum Cmd {
     Stop,
@@ -94,7 +96,12 @@ fn run(rx: Receiver<Cmd>, wanted: Arc<AtomicBool>, on_event: Handler) {
             on_event(Event::Ports(names.clone()));
             last = Some(names);
         }
-        match rx.recv_timeout(SCAN_EVERY) {
+        let every = if wanted.load(Ordering::Relaxed) {
+            SCAN_IN_USE
+        } else {
+            SCAN_IDLE
+        };
+        match rx.recv_timeout(every) {
             Ok(Cmd::Stop) | Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {}
         }

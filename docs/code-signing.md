@@ -19,12 +19,9 @@ certificate issued to the foundation, at no cost.
    - *Settings → Secrets and variables → Actions → Secrets*: `SIGNPATH_API_TOKEN`
    - *… → Variables*: `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`,
      `SIGNPATH_POLICY_SLUG`
-4. The current `.github/workflows/build.yml` does **not** contain a SignPath
-   signing step yet. Adding the secrets and variables alone will not sign anything.
-   Once the project is accepted, the workflow must be updated to submit each
-   Windows installer to SignPath and wait for the signed artifact before publishing
-   the GitHub Release. Do not describe a release as signed until that workflow
-   integration is implemented and its output has been verified.
+4. That's it. `.github/workflows/build.yml` already has a signing step that only
+   runs when `SIGNPATH_ORGANIZATION_ID` is set. The next tag produces signed
+   installers.
 
 SmartScreen also takes reputation into account: a freshly signed app may still
 show the warning for the first few hundred downloads, then it disappears.

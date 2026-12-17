@@ -30,6 +30,8 @@ pub struct SourceView {
     pub gain_pct: u16,
     pub muted: bool,
     pub outputs: Vec<String>,
+    /// Tiene plugins activos (en el programa o en alguno de sus cables): obliga a pasar por el motor.
+    pub fx: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -69,7 +71,7 @@ pub fn plan_source(src: &SourceView, parking: &Parking, mic_monitor_on: bool) ->
         };
     }
 
-    let boosted = gain > 1.0;
+    let boosted = gain > 1.0 || src.fx;
     let single = src.outputs.len() == 1;
 
     if single && !boosted {

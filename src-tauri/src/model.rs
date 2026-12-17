@@ -4,12 +4,13 @@
 //! interfaz los traduce al idioma de cada persona.
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 
 use mega_core::goxlr::{channel_for_device, ALL_CHANNELS};
 use mega_core::patchbay::{LinkError, PatchBay};
 
-use crate::config::{Binding, Config, Hotkey, MidiAction, MidiBinding, ParkingCfg};
+use crate::config::{link_key, Binding, Config, Hotkey, MidiAction, MidiBinding, ParkingCfg};
 
 pub const MIC_KEY: &str = "mic";
 pub const OUT_PREFIX: &str = "out:";
@@ -74,6 +75,25 @@ pub struct MidiLive {
     pub learning: Option<LearnRequest>,
 }
 
+/// Estado en vivo de un plugin (cargándose, listo, fallado).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FxLive {
+    /// "loading", "ready", "failed" (se apartó al fallar) o "error" (no se pudo cargar).
+    pub status: &'static str,
+    pub has_editor: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct FxSlotDto {
+    pub uid: u64,
+    pub name: String,
+    pub bypass: bool,
+    pub status: &'static str,
+    pub has_editor: bool,
+    pub error: Option<String>,
+}
+
 #[derive(Default)]
 pub struct Model {
     pub cfg: Config,
@@ -92,12 +112,30 @@ pub struct Model {
     pub cfg_dirty: bool,
     /// Icono de cada programa como `data:image/png;base64,...`.
     pub icons: BTreeMap<String, String>,
+    /// Estado de cada plugin cargado (por uid).
+    pub fx_live: BTreeMap<u64, FxLive>,
+    /// Efectos VST3 instalados (se rellena al pedir una búsqueda).
+    pub fx_catalog: Vec<mega_fx::FxInfo>,
+    pub fx_scanning: bool,
+    pub fx_scanned: bool,
     /// Atajos que Windows no ha dejado registrar (ya los usa otro programa).
     pub hotkey_errors: Vec<String>,
+    /// Plugins cuyo editor se ha abierto: su estado puede haber cambiado y hay que guardarlo.
+    pub fx_opened: Vec<u64>,
 }
 
 pub struct Shared {
     pub model: Mutex<Model>,
+    /// La ventana se ve (no está escondida ni minimizada). Si no, el motor no mide ni avisa a la interfaz.
+    pub ui_visible: AtomicBool,
+    /// Anfitrión de plugins VST3; solo se crea al usar el primer efecto.
+    pub fx_host: std::sync::OnceLock<Arc<mega_fx::Host>>,
+}
+
+impl Shared {
+    pub fn fx_host(&self) -> Arc<mega_fx::Host> {
+        self.fx_host.get_or_init(|| Arc::new(mega_fx::Host::start())).clone()
+    }
 }
 
 impl Model {
@@ -123,6 +161,19 @@ impl Model {
         let mut pb = self.patchbay();
         pb.disconnect(source, output);
         self.cfg.links = pb.links().to_vec();
+        self.cfg.link_levels.remove(&link_key(source, output));
+    }
+
+    /// Nivel de envío de un cable (0..=100 %). 100 = sin atenuar.
+    pub fn set_link_level(&mut self, source: &str, output: &str, value: u16) {
+        if !self.cfg.links.iter().any(|(s, o)| s == source && o == output) {
+            return;
+        }
+        let key = link_key(source, output);
+        match value.min(100) {
+            100 => self.cfg.link_levels.remove(&key),
+            v => self.cfg.link_levels.insert(key, v),
+        };
     }
 
     pub fn remove_output(&mut self, id: &str) -> Vec<(String, String)> {
@@ -130,6 +181,10 @@ impl Model {
         let gone = pb.remove_output(id);
         self.cfg.links = pb.links().to_vec();
         self.cfg.visible_outputs.retain(|o| o != id);
+        for (s, _) in &gone {
+            self.cfg.link_levels.remove(&link_key(s, id));
+            self.cfg.fx.remove(&link_key(s, id));
+        }
         let target = format!("{OUT_PREFIX}{id}");
         self.cfg.goxlr_bindings.retain(|b| b.target != target);
         self.cfg.midi_bindings.retain(|b| b.target != target);
@@ -259,6 +314,12 @@ impl Model {
             devices: self.outputs.clone(),
             inputs: self.inputs.clone(),
             links: self.cfg.links.clone(),
+            levels: self
+                .cfg
+                .link_levels
+                .iter()
+                .filter_map(|(k, v)| k.split_once('\u{1f}').map(|(s, o)| (s.to_string(), o.to_string(), *v)))
+                .collect(),
             monitor: self.cfg.monitor,
             settings: SettingsDto {
                 autostart: self.autostart,
@@ -274,6 +335,32 @@ impl Model {
                 version: env!("CARGO_PKG_VERSION"),
                 arch: std::env::consts::ARCH,
             },
+            fx: self
+                .cfg
+                .fx
+                .iter()
+                .map(|(k, chain)| {
+                    let slots = chain
+                        .iter()
+                        .map(|s| {
+                            let live = self.fx_live.get(&s.uid);
+                            FxSlotDto {
+                                uid: s.uid,
+                                name: s.name.clone(),
+                                bypass: s.bypass,
+                                status: live.map_or("loading", |l| l.status),
+                                has_editor: live.is_some_and(|l| l.has_editor),
+                                error: live.and_then(|l| l.error.clone()),
+                            }
+                        })
+                        .collect();
+                    (k.clone(), slots)
+                })
+                .collect(),
+            fx_catalog: self.fx_catalog.clone(),
+            fx_scanning: self.fx_scanning,
+            fx_scanned: self.fx_scanned,
+            fx_folders: self.cfg.fx_folders.clone(),
             scenes: self.cfg.scenes.iter().map(|s| s.name.clone()).collect(),
             hotkeys: self.cfg.hotkeys.clone(),
             hotkey_errors: self.hotkey_errors.clone(),
@@ -362,6 +449,8 @@ pub struct Snapshot {
     pub devices: Vec<DeviceInfo>,
     pub inputs: Vec<DeviceInfo>,
     pub links: Vec<(String, String)>,
+    /// Cables con nivel por debajo de 100: (fuente, salida, nivel).
+    pub levels: Vec<(String, String, u16)>,
     pub monitor: bool,
     pub settings: SettingsDto,
     pub goxlr: GoxlrDto,
@@ -370,4 +459,10 @@ pub struct Snapshot {
     pub scenes: Vec<String>,
     pub hotkeys: Vec<Hotkey>,
     pub hotkey_errors: Vec<String>,
+    /// Cadenas de plugins: clave = fuente o cable (fuente, U+001F, salida).
+    pub fx: BTreeMap<String, Vec<FxSlotDto>>,
+    pub fx_catalog: Vec<mega_fx::FxInfo>,
+    pub fx_scanning: bool,
+    pub fx_scanned: bool,
+    pub fx_folders: Vec<String>,
 }

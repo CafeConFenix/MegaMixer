@@ -1,0 +1,263 @@
+//! Plugins VST3: qué cadenas hay que tener cargadas y cuáles están listas.
+//!
+//! La configuración (`cfg.fx`) manda: este gestor carga en segundo plano los plugins que faltan,
+//! descarga los que sobran y mantiene cada cadena (`mega_fx::Chain`) al día. Las cadenas viven
+//! siempre; los hilos de captura solo guardan una referencia.
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use mega_core::png::{base64, base64_decode};
+use mega_fx::{Chain, Host, LoadSpec, Loaded, Slot};
+
+use crate::config::{link_key, Config};
+use crate::model::{FxLive, Model};
+
+/// Cada cuánto se guarda el estado de los plugins cuyo editor se ha abierto.
+const COLLECT_EVERY: Duration = Duration::from_secs(8);
+
+enum Msg {
+    Loaded(u64, Result<Loaded, String>),
+    State(u64, Vec<u8>),
+}
+
+struct Live {
+    plugin: Arc<Mutex<mega_fx::Plugin>>,
+    bypass: Arc<AtomicBool>,
+    failed: Arc<AtomicBool>,
+    name: String,
+    has_editor: bool,
+}
+
+/// Lo que hay en una cadena ahora mismo: para no reconstruirla si nada ha cambiado.
+type Signature = Vec<(u64, bool)>;
+
+pub struct FxManager {
+    host: Arc<Host>,
+    chains: HashMap<String, Arc<Chain>>,
+    live: HashMap<u64, Live>,
+    pending: HashSet<u64>,
+    /// Plugins que no se pudieron cargar (no se reintenta solo; se quitan y se vuelven a añadir).
+    broken: HashMap<u64, String>,
+    applied: HashMap<String, Signature>,
+    /// Plugins cuyo editor se ha abierto alguna vez: su estado puede haber cambiado.
+    dirty: HashSet<u64>,
+    collecting: bool,
+    last_collect: Instant,
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
+}
+
+impl FxManager {
+    pub fn new(host: Arc<Host>) -> FxManager {
+        let (tx, rx) = mpsc::channel();
+        FxManager {
+            host,
+            chains: HashMap::new(),
+            live: HashMap::new(),
+            pending: HashSet::new(),
+            broken: HashMap::new(),
+            applied: HashMap::new(),
+            dirty: HashSet::new(),
+            collecting: false,
+            last_collect: Instant::now(),
+            tx,
+            rx,
+        }
+    }
+
+    /// La cadena de `target` (fuente o cable); se crea vacía si no existía.
+    pub fn chain(&mut self, target: &str) -> Arc<Chain> {
+        self.chains.entry(target.to_string()).or_insert_with(Chain::new).clone()
+    }
+
+    pub fn cable_chain(&mut self, source: &str, output: &str) -> Arc<Chain> {
+        self.chain(&link_key(source, output))
+    }
+
+    /// Cadenas de fuentes y de cables que existen de verdad (un cable quitado deja su cadena dormida).
+    fn wanted(cfg: &Config) -> Vec<(&String, &Vec<crate::config::FxSlotCfg>)> {
+        cfg.fx
+            .iter()
+            .filter(|(t, _)| match t.split_once('\u{1f}') {
+                None => true,
+                Some((s, o)) => cfg.links.iter().any(|(ls, lo)| ls == s && lo == o),
+            })
+            .collect()
+    }
+
+    /// Pone al día cargas, descargas y cadenas según la configuración. No espera a nada.
+    pub fn sync(&mut self, m: &mut Model) {
+        // Resultados que han llegado de los hilos de carga.
+        while let Ok(msg) = self.rx.try_recv() {
+            match msg {
+                Msg::Loaded(uid, r) => {
+                    self.pending.remove(&uid);
+                    match r {
+                        Ok(l) => {
+                            self.live.insert(
+                                uid,
+                                Live {
+                                    plugin: l.plugin,
+                                    bypass: Arc::new(AtomicBool::new(false)),
+                                    failed: Arc::new(AtomicBool::new(false)),
+                                    name: l.name,
+                                    has_editor: l.has_editor,
+                                },
+                            );
+                        }
+                        Err(e) => {
+                            crate::log(&format!("plugin {uid}: {e}"));
+                            self.broken.insert(uid, e);
+                        }
+                    }
+                }
+                Msg::State(uid, bytes) => {
+                    self.collecting = false;
+                    if let Some(slot) = m.cfg.fx_slot_mut(uid) {
+                        let b64 = base64(&bytes);
+                        if slot.state != b64 {
+                            slot.state = b64;
+                            m.cfg_dirty = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        let wanted = Self::wanted(&m.cfg);
+        let wanted_uids: HashSet<u64> = wanted.iter().flat_map(|(_, c)| c.iter().map(|s| s.uid)).collect();
+
+        // Descarga lo que ya no hace falta.
+        let gone: Vec<u64> = self
+            .live
+            .keys()
+            .chain(self.broken.keys())
+            .chain(self.pending.iter())
+            .filter(|u| !wanted_uids.contains(u))
+            .copied()
+            .collect();
+        for uid in gone {
+            if self.live.remove(&uid).is_some() {
+                self.host.unload(uid);
+            }
+            self.broken.remove(&uid);
+            self.dirty.remove(&uid);
+            m.fx_live.remove(&uid);
+        }
+
+        // Carga lo que falta, cada plugin en su propio hilo: cargar uno puede tardar segundos.
+        for (_, chain) in &wanted {
+            for s in chain.iter() {
+                if self.live.contains_key(&s.uid) || self.pending.contains(&s.uid) || self.broken.contains_key(&s.uid) {
+                    continue;
+                }
+                self.pending.insert(s.uid);
+                let (host, tx, uid) = (self.host.clone(), self.tx.clone(), s.uid);
+                let spec = LoadSpec {
+                    path: s.path.clone(),
+                    class_id: s.class_id.clone(),
+                    state: base64_decode(&s.state).unwrap_or_default(),
+                };
+                std::thread::spawn(move || {
+                    let _ = tx.send(Msg::Loaded(uid, host.load(uid, spec)));
+                });
+            }
+        }
+
+        // Estado visible y banderas de bypass.
+        let mut sigs: Vec<(String, Signature, Vec<Slot>)> = Vec::new();
+        for (target, chain) in &wanted {
+            let mut sig = Signature::new();
+            let mut slots = Vec::new();
+            for s in chain.iter() {
+                let status = if let Some(e) = self.broken.get(&s.uid) {
+                    FxLive {
+                        status: "error",
+                        has_editor: false,
+                        error: Some(e.clone()),
+                    }
+                } else if let Some(l) = self.live.get(&s.uid) {
+                    l.bypass.store(s.bypass, Ordering::Relaxed);
+                    sig.push((s.uid, s.bypass));
+                    slots.push(Slot::shared(l.plugin.clone(), l.bypass.clone(), l.failed.clone()));
+                    FxLive {
+                        status: if l.failed.load(Ordering::Relaxed) {
+                            "failed"
+                        } else {
+                            "ready"
+                        },
+                        has_editor: l.has_editor,
+                        error: None,
+                    }
+                } else {
+                    FxLive {
+                        status: "loading",
+                        has_editor: false,
+                        error: None,
+                    }
+                };
+                if m.fx_live.get(&s.uid) != Some(&status) {
+                    m.fx_live.insert(s.uid, status);
+                }
+            }
+            sigs.push(((*target).clone(), sig, slots));
+        }
+        for (target, sig, slots) in sigs {
+            let chain = self.chain(&target);
+            if self.applied.get(&target) != Some(&sig) {
+                chain.set(slots);
+                self.applied.insert(target, sig);
+            } else {
+                chain.refresh();
+            }
+        }
+        // Cadenas de cables o fuentes que ya no existen: se vacían.
+        let live_targets: HashSet<&String> = wanted.iter().map(|(t, _)| *t).collect();
+        let stale: Vec<String> = self
+            .applied
+            .keys()
+            .filter(|t| !live_targets.contains(t) && self.applied.get(*t).is_some_and(|s| !s.is_empty()))
+            .cloned()
+            .collect();
+        for t in stale {
+            self.chain(&t).set(Vec::new());
+            self.applied.insert(t, Vec::new());
+        }
+
+        // Guarda el estado de los plugins que se han tocado.
+        for uid in std::mem::take(&mut m.fx_opened) {
+            if self.live.contains_key(&uid) {
+                self.dirty.insert(uid);
+            }
+        }
+        if !self.dirty.is_empty() && !self.collecting && self.last_collect.elapsed() >= COLLECT_EVERY {
+            self.last_collect = Instant::now();
+            self.collecting = true;
+            let (host, tx) = (self.host.clone(), self.tx.clone());
+            let uids: Vec<u64> = self.dirty.iter().copied().collect();
+            std::thread::spawn(move || {
+                for uid in uids {
+                    if let Some(s) = host.save_state(uid) {
+                        let _ = tx.send(Msg::State(uid, s));
+                    }
+                }
+                // Marca el final aunque no haya llegado nada.
+                let _ = tx.send(Msg::State(0, Vec::new()));
+            });
+        }
+    }
+
+    /// Al cerrar: guarda ahora el estado de los plugins tocados (espera a que contesten).
+    pub fn collect_now(&mut self, cfg: &mut Config) {
+        for uid in self.dirty.clone() {
+            if let Some(bytes) = self.host.save_state(uid) {
+                if let Some(slot) = cfg.fx_slot_mut(uid) {
+                    slot.state = base64(&bytes);
+                }
+            }
+        }
+    }
+}

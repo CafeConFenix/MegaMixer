@@ -1,4 +1,6 @@
 //! Sesiones de audio: cada programa que está sonando (o preparado para sonar).
+use std::collections::{HashMap, HashSet};
+
 use windows::core::{Interface, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, S_OK};
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
@@ -40,15 +42,34 @@ impl Session {
 }
 
 /// Recorre las sesiones de todas las salidas activas. Ignora las del propio Mega Mixer.
-pub fn list(en: &IMMDeviceEnumerator, outputs: &[DeviceInfo]) -> Vec<Session> {
+/// Lo que no cambia entre una pasada y la siguiente: así no se reabre cada dispositivo ni se
+/// vuelve a preguntar a Windows por el .exe de cada programa dos veces por segundo.
+#[derive(Default)]
+pub struct SessionCache {
+    managers: HashMap<String, IAudioSessionManager2>,
+    /// pid → (clave, nombre).
+    procs: HashMap<u32, (String, String)>,
+}
+
+pub fn list(en: &IMMDeviceEnumerator, outputs: &[DeviceInfo], cache: &mut SessionCache) -> Vec<Session> {
     let own_pid = std::process::id();
     let mut out = Vec::new();
+    let mut seen: HashSet<u32> = HashSet::new();
+    cache.managers.retain(|id, _| outputs.iter().any(|d| &d.id == id));
     for dev in outputs {
-        let Ok(d) = devices::by_id(en, &dev.id) else { continue };
-        let Ok(mgr) = (unsafe { d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) }) else {
-            continue;
+        let mgr = match cache.managers.get(&dev.id) {
+            Some(m) => m.clone(),
+            None => {
+                let Ok(d) = devices::by_id(en, &dev.id) else { continue };
+                let Ok(m) = (unsafe { d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) }) else {
+                    continue;
+                };
+                cache.managers.insert(dev.id.clone(), m.clone());
+                m
+            }
         };
         let Ok(list) = (unsafe { mgr.GetSessionEnumerator() }) else {
+            cache.managers.remove(&dev.id); // se volverá a abrir en la siguiente pasada
             continue;
         };
         let count = unsafe { list.GetCount() }.unwrap_or(0);
@@ -73,9 +94,17 @@ pub fn list(en: &IMMDeviceEnumerator, outputs: &[DeviceInfo]) -> Vec<Session> {
             let (key, name) = if is_system {
                 (SYSTEM_KEY.to_string(), "System".to_string())
             } else {
-                match process_exe(pid) {
-                    Some(exe) => (format!("app:{}", exe.to_lowercase()), pretty_name(&exe)),
-                    None => continue,
+                seen.insert(pid);
+                match cache.procs.get(&pid) {
+                    Some(v) => v.clone(),
+                    None => match process_exe(pid) {
+                        Some(exe) => {
+                            let v = (format!("app:{}", exe.to_lowercase()), pretty_name(&exe));
+                            cache.procs.insert(pid, v.clone());
+                            v
+                        }
+                        None => continue,
+                    },
                 }
             };
             let Ok(volume) = ctl2.cast::<ISimpleAudioVolume>() else {
@@ -91,6 +120,8 @@ pub fn list(en: &IMMDeviceEnumerator, outputs: &[DeviceInfo]) -> Vec<Session> {
             });
         }
     }
+    // Un pid que ya no suena se olvida: si Windows lo reutiliza, se vuelve a preguntar.
+    cache.procs.retain(|pid, _| seen.contains(pid));
     out
 }
 

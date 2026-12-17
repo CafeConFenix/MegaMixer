@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0
+
+- VST3 effects: add plugins to any app, to the microphone, or to a single cable (app → output). Press **FX** on a strip, or click a cable and choose "Effects on this cable…". Plugins run in order, open their own window to tweak, keep their settings, can be bypassed, and are switched off automatically if they keep failing.
+- Apps with effects need a parking device (like boost); the microphone does not. Effects on every source feeding one output (a master chain per output) are not included: use the cable chains.
+- Limits: VST3 only (no VST2, no instruments); on Windows ARM, x64 plugins cannot be loaded; a plugin that crashes natively can close Mega Mixer.
+
+## 0.1.2
+
+- Lower resource use: the window is destroyed when closed (the WebView2 no longer stays in memory while the app sits in the tray) and created again on demand; with the window hidden the engine stops metering and checks apps every 0.5 s; device and process lookups are cached; meters are only sent when they change; the GoXLR and MIDI threads wake up far less often; the update check is cached for 6 hours.
+
+- Per-cable level: click a cable to set how much of an app goes to each output (e.g. loud on the stream cable, quiet in your headphones). Saved in scenes too.
+
 ## 0.1.1
 
 - Scenes: save cables, volumes, mutes and mic monitor, and switch from the window, the tray or a hotkey.

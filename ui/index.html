@@ -179,6 +179,28 @@
   </form>
 </dialog>
 
+<dialog id="fxDialog" aria-labelledby="fxTitle">
+  <div class="dlg">
+    <h2 id="fxTitle"></h2>
+    <p class="help" data-i18n="fx.help"></p>
+    <ul class="fx-list" id="fxList"></ul>
+    <div class="fx-add">
+      <select id="fxAdd" data-i18n-aria="fx.add"></select>
+      <button class="btn primary" id="fxAddBtn" data-i18n="fx.add"></button>
+      <button class="btn" id="fxScan" data-i18n="fx.scan"></button>
+    </div>
+    <p class="help" id="fxScanInfo"></p>
+    <details class="fx-folders">
+      <summary data-i18n="fx.folders"></summary>
+      <p class="help" data-i18n="fx.foldersHelp"></p>
+      <textarea id="fxFolders" rows="3" spellcheck="false" data-i18n-aria="fx.folders"></textarea>
+      <div class="btnrow end"><button class="btn" id="fxFoldersSave" data-i18n="fx.foldersSave"></button></div>
+    </details>
+    <p class="help fx-warn" data-i18n="fx.caveat"></p>
+  </div>
+  <div class="dlg-foot"><button class="btn primary" id="fxClose" data-i18n="set.done"></button></div>
+</dialog>
+
 <div class="toast" id="toast" hidden><span id="toastMsg"></span><button id="toastUndo" data-i18n="undo"></button></div>
 <script src="i18n.js"></script>
 <script src="app.js"></script>

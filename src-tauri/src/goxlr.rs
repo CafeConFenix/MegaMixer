@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mega_core::goxlr::parse_volume_patch;
 use serde_json::{json, Value};
@@ -70,11 +70,17 @@ fn run(rx: Receiver<Cmd>, on_event: impl Fn(Event)) {
             }
             on_event(Event::Disconnected);
         }
-        // Espera 5 s antes de reintentar, atento a la orden de parar.
-        for _ in 0..50 {
-            match rx.recv_timeout(Duration::from_millis(100)) {
+        // Espera 5 s antes de reintentar, dormido del todo (despierta solo para parar).
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            match rx.recv_timeout(left) {
                 Ok(Cmd::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                _ => {}
+                Ok(_) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => break,
             }
         }
     }

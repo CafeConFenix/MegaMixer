@@ -6,6 +6,7 @@ compile_error!("Mega Mixer solo funciona en Windows 10 y Windows 11.");
 
 mod config;
 mod engine;
+mod fx;
 mod goxlr;
 mod midi;
 mod model;
@@ -22,7 +23,7 @@ use mega_core::goxlr::{pct_to_vol255, vol255_to_pct};
 use mega_core::midi::{value_to_pct, ButtonEdge, MidiControl, MidiEvent, MidiKind};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
@@ -288,6 +289,11 @@ fn disconnect(app: AppHandle, source: String, output: String) {
 }
 
 #[tauri::command]
+fn set_link_level(app: AppHandle, source: String, output: String, value: u16) {
+    with_model(&app, |m, _| m.set_link_level(&source, &output, value));
+}
+
+#[tauri::command]
 fn set_volume(app: AppHandle, target: String, value: u16) {
     with_model(&app, |m, fx| apply_volume(m, &target, value, fx));
 }
@@ -379,6 +385,85 @@ fn delete_scene(app: AppHandle, name: String) {
     rebuild_tray(&app);
 }
 
+// ---------- efectos VST3 ----------
+
+/// Busca los plugins instalados (en un hilo: recorrer carpetas y abrirlos puede tardar).
+#[tauri::command]
+fn fx_scan(app: AppHandle) {
+    let folders = {
+        let st = app.state::<AppState>();
+        let mut m = st.model();
+        if m.fx_scanning {
+            return;
+        }
+        m.fx_scanning = true;
+        m.cfg.fx_folders.clone()
+    };
+    emit_state(&app, false);
+    std::thread::spawn(move || {
+        let extra: Vec<std::path::PathBuf> = folders.iter().map(std::path::PathBuf::from).collect();
+        let found = mega_fx::scan(&extra);
+        {
+            let st = app.state::<AppState>();
+            let mut m = st.model();
+            m.fx_catalog = found;
+            m.fx_scanning = false;
+            m.fx_scanned = true;
+        }
+        emit_state(&app, false);
+    });
+}
+
+#[tauri::command]
+fn fx_add(app: AppHandle, target: String, path: String, class_id: String, name: String) {
+    with_model(&app, |m, _| {
+        m.cfg.add_fx(&target, &path, &class_id, &name);
+    });
+}
+
+#[tauri::command]
+fn fx_remove(app: AppHandle, uid: u64) {
+    with_model(&app, |m, _| m.cfg.remove_fx(uid));
+}
+
+#[tauri::command]
+fn fx_move(app: AppHandle, uid: u64, dir: i32) {
+    with_model(&app, |m, _| m.cfg.move_fx(uid, dir));
+}
+
+#[tauri::command]
+fn fx_bypass(app: AppHandle, uid: u64, on: bool) {
+    with_model(&app, |m, _| {
+        if let Some(s) = m.cfg.fx_slot_mut(uid) {
+            s.bypass = on;
+        }
+    });
+}
+
+/// Abre la ventana del propio plugin (sus mandos). Su estado se guarda solo más tarde.
+#[tauri::command]
+fn fx_open(app: AppHandle, uid: u64) {
+    let host = app.state::<AppState>().shared.fx_host();
+    app.state::<AppState>().model().fx_opened.push(uid);
+    std::thread::spawn(move || {
+        if let Err(e) = host.open_editor(uid) {
+            log(&format!("editor del plugin {uid}: {e}"));
+        }
+    });
+}
+
+#[tauri::command]
+fn fx_set_folders(app: AppHandle, folders: Vec<String>) {
+    with_model(&app, |m, _| {
+        m.cfg.fx_folders = folders
+            .into_iter()
+            .map(|f| f.trim().to_string())
+            .filter(|f| !f.is_empty())
+            .collect();
+        m.fx_scanned = false;
+    });
+}
+
 // ---------- atajos de teclado globales ----------
 
 #[tauri::command]
@@ -427,9 +512,7 @@ fn on_hotkey(app: &AppHandle, id: u32) {
     match action {
         HotkeyAction::ToggleWindow => {
             if main_visible(app) {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.hide();
-                }
+                hide_main(app);
             } else {
                 show_main(app);
             }
@@ -758,11 +841,48 @@ fn handle_midi_message(st: &AppState, m: &mut Model, ev: MidiEvent, fx: &mut Vec
 
 // ---------- ventana, bandeja y salida ----------
 
+/// La ventana solo existe mientras se ve: al cerrarla se destruye (con su WebView2, que es lo que más
+/// memoria gasta) y esta función la vuelve a crear desde la configuración.
+fn create_main(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+    let cfg = app.config().app.windows.first()?.clone();
+    match WebviewWindowBuilder::from_config(app, &cfg).and_then(|b| b.build()) {
+        Ok(w) => Some(w),
+        Err(e) => {
+            log(&format!("no se pudo crear la ventana: {e}"));
+            None
+        }
+    }
+}
+
 fn show_main(app: &AppHandle) {
+    let existing = app.get_webview_window("main");
+    let fresh = existing.is_none();
+    let Some(w) = existing.or_else(|| create_main(app)) else {
+        return;
+    };
+    if fresh && app.state::<AppState>().model().cfg.compact {
+        apply_window_size(app, true);
+    }
+    let _ = w.show();
+    let _ = w.unminimize();
+    let _ = w.set_focus();
+    set_ui_visible(app, true);
+}
+
+/// Cierra (destruye) la ventana; el programa sigue en la bandeja.
+fn hide_main(app: &AppHandle) {
+    set_ui_visible(app, false);
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
-        let _ = w.unminimize();
-        let _ = w.set_focus();
+        let _ = w.close();
+    }
+}
+
+/// Avisa al motor de si la ventana se ve. Escondida, el motor deja de medir y baja el ritmo.
+fn set_ui_visible(app: &AppHandle, visible: bool) {
+    let st = app.state::<AppState>();
+    let was = st.shared.ui_visible.swap(visible, Ordering::Relaxed);
+    if visible && !was {
+        st.engine(engine::Cmd::Refresh); // pinta el estado al momento
     }
 }
 
@@ -788,6 +908,8 @@ fn main() {
     let first_run = !Config::exists();
     let system_language = windows_language();
     let shared = Arc::new(Shared {
+        ui_visible: AtomicBool::new(false),
+        fx_host: std::sync::OnceLock::new(),
         model: Mutex::new(Model {
             cfg: Config::load(),
             system_language: system_language.clone(),
@@ -825,6 +947,14 @@ fn main() {
             get_state,
             connect,
             disconnect,
+            set_link_level,
+            fx_scan,
+            fx_add,
+            fx_remove,
+            fx_move,
+            fx_bypass,
+            fx_open,
+            fx_set_folders,
             set_volume,
             set_mute,
             set_monitor,
@@ -874,9 +1004,7 @@ fn main() {
             let notifier: engine::Notifier = Arc::new(move |n| match n {
                 engine::Notify::State => emit_state(&h, true),
                 engine::Notify::Meters(levels) => {
-                    if main_visible(&h) {
-                        let _ = h.emit("meters", levels);
-                    }
+                    let _ = h.emit("meters", levels);
                 }
             });
             *st.engine.lock().unwrap() = Some(engine::spawn(shared.clone(), notifier));
@@ -947,12 +1075,25 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Cerrar la ventana la esconde en la bandeja; para salir, menú de la bandeja → Salir.
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+            // Cerrar la ventana la destruye y el programa sigue en la bandeja; para salir, menú de la bandeja → Salir.
+            match event {
+                WindowEvent::CloseRequested { .. } => set_ui_visible(window.app_handle(), false),
+                // Minimizar no esconde la ventana, pero tampoco hace falta pintar nada.
+                WindowEvent::Resized(_) => {
+                    let seen = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
+                    set_ui_visible(window.app_handle(), seen);
+                }
+                _ => {}
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error al arrancar Mega Mixer");
+        .build(tauri::generate_context!())
+        .expect("error al arrancar Mega Mixer")
+        .run(|_app, event| {
+            // Sin ventana el programa sigue vivo en la bandeja; solo `quit_app` lo cierra (con código).
+            if let RunEvent::ExitRequested { api, code, .. } = event {
+                if code.is_none() {
+                    api.prevent_exit();
+                }
+            }
+        });
 }
