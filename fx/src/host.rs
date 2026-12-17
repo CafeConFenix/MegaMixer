@@ -1,7 +1,8 @@
-//! Hilo de control de los plugins: cargar, abrir su ventana, guardar su estado.
+//! Hilos de los plugins: cargar, abrir su ventana, guardar su estado.
 //!
 //! VST3 exige que todo eso pase en un mismo hilo (en Windows, uno con bucle de mensajes) y que
-//! el audio se procese en otro. Aquí vive el primero; el segundo es el hilo de captura de cada ruta.
+//! el audio se procese en otro. Cada plugin tiene su propio hilo de control: así uno que tarda
+//! mucho en cargar (licencias, WaveShell, Ozone...) o se cuelga no bloquea a los demás.
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -10,6 +11,9 @@ use std::time::Duration;
 use vst3_host::{Plugin, PluginWindow, Vst3Host};
 
 use crate::{BLOCK, RATE};
+
+/// Cuánto se espera a que un plugin termine de cargar.
+const LOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Qué cargar. `state` vacío = ajustes por defecto del plugin.
 #[derive(Debug, Clone, Default)]
@@ -28,80 +32,133 @@ pub struct Loaded {
 pub type HostError = String;
 
 enum Cmd {
-    Load(u64, LoadSpec, Sender<Result<Loaded, HostError>>),
-    OpenEditor(u64, Sender<Result<(), HostError>>),
-    Save(u64, Sender<Option<Vec<u8>>>),
-    Drop(u64),
+    Load(LoadSpec, Sender<Result<Loaded, HostError>>),
+    OpenEditor(Sender<Result<(), HostError>>),
+    Save(Sender<Option<Vec<u8>>>),
+    /// Cierra la ventana y suelta el plugin del hilo.
+    Drop,
     /// Plugins que ya nadie usa: se sueltan aquí, en el hilo que los creó (COM y editores lo exigen).
     Retire(Vec<Arc<Mutex<Plugin>>>),
     Shutdown,
 }
 
-/// Mango del hilo de control. Barato de clonar la referencia (`Arc<Host>`); al soltarlo se para.
+struct Thread {
+    tx: Sender<Cmd>,
+    /// Dirección del plugin (cuando ya está cargado), para saber a qué hilo devolverlo.
+    plugin: Option<usize>,
+}
+
+/// Mango de los hilos de plugins. Se comparte con `Arc<Host>`; al soltarlo se paran todos.
 pub struct Host {
-    tx: Mutex<Sender<Cmd>>,
+    threads: Mutex<HashMap<u64, Thread>>,
 }
 
 impl Host {
     pub fn start() -> Host {
-        let (tx, rx) = mpsc::channel();
-        std::thread::Builder::new()
-            .name("mega-vst".into())
-            .spawn(move || run(rx))
-            .expect("hilo vst");
-        Host { tx: Mutex::new(tx) }
+        Host {
+            threads: Mutex::new(HashMap::new()),
+        }
     }
 
-    fn send(&self, c: Cmd) -> bool {
-        self.tx.lock().map(|t| t.send(c).is_ok()).unwrap_or(false)
+    fn sender(&self, id: u64) -> Option<Sender<Cmd>> {
+        self.threads.lock().ok()?.get(&id).map(|t| t.tx.clone())
     }
 
     /// Carga un plugin con el identificador `id` (lo elige quien llama; sirve para guardarlo y cerrarlo).
     pub fn load(&self, id: u64, spec: LoadSpec) -> Result<Loaded, HostError> {
         let (tx, rx) = mpsc::channel();
-        if !self.send(Cmd::Load(id, spec, tx)) {
-            return Err("el hilo de plugins no responde".into());
+        let (rtx, rrx) = mpsc::channel();
+        std::thread::Builder::new()
+            .name(format!("mega-vst-{id}"))
+            .spawn(move || run(rx))
+            .map_err(|e| e.to_string())?;
+        if tx.send(Cmd::Load(spec, rtx)).is_err() {
+            return Err("el hilo del plugin no responde".into());
         }
-        rx.recv_timeout(Duration::from_secs(30))
-            .map_err(|_| "el plugin tarda demasiado en cargar".to_string())?
+        if let Ok(mut t) = self.threads.lock() {
+            t.insert(
+                id,
+                Thread {
+                    tx: tx.clone(),
+                    plugin: None,
+                },
+            );
+        }
+        let r = rrx
+            .recv_timeout(LOAD_TIMEOUT)
+            .map_err(|_| "el plugin tarda demasiado en cargar (se ha colgado o pide una licencia)".to_string())
+            .and_then(|r| r);
+        match &r {
+            Ok(l) => {
+                if let Ok(mut t) = self.threads.lock() {
+                    if let Some(th) = t.get_mut(&id) {
+                        th.plugin = Some(Arc::as_ptr(&l.plugin) as usize);
+                    }
+                }
+            }
+            Err(_) => {
+                // Si el hilo termina algún día, que se limpie solo; aquí ya no se espera más.
+                let _ = tx.send(Cmd::Shutdown);
+                if let Ok(mut t) = self.threads.lock() {
+                    t.remove(&id);
+                }
+            }
+        }
+        r
     }
 
     pub fn open_editor(&self, id: u64) -> Result<(), HostError> {
-        let (tx, rx) = mpsc::channel();
-        if !self.send(Cmd::OpenEditor(id, tx)) {
-            return Err("el hilo de plugins no responde".into());
+        let tx = self.sender(id).ok_or_else(|| "plugin no cargado".to_string())?;
+        let (rtx, rrx) = mpsc::channel();
+        if tx.send(Cmd::OpenEditor(rtx)).is_err() {
+            return Err("el hilo del plugin no responde".into());
         }
-        rx.recv_timeout(Duration::from_secs(10))
+        rrx.recv_timeout(Duration::from_secs(20))
             .map_err(|_| "el plugin no abre su ventana".to_string())?
     }
 
     /// Estado actual del plugin (para guardarlo en la configuración).
     pub fn save_state(&self, id: u64) -> Option<Vec<u8>> {
-        let (tx, rx) = mpsc::channel();
-        if !self.send(Cmd::Save(id, tx)) {
-            return None;
-        }
-        rx.recv_timeout(Duration::from_secs(5)).ok().flatten()
+        let tx = self.sender(id)?;
+        let (rtx, rrx) = mpsc::channel();
+        tx.send(Cmd::Save(rtx)).ok()?;
+        rrx.recv_timeout(Duration::from_secs(5)).ok().flatten()
     }
 
-    /// Descarga el plugin (y cierra su ventana).
+    /// Descarga el plugin (y cierra su ventana). El hilo sigue vivo hasta recibir los plugins con `retire`.
     pub fn unload(&self, id: u64) {
-        self.send(Cmd::Drop(id));
+        if let Some(tx) = self.sender(id) {
+            let _ = tx.send(Cmd::Drop);
+        }
     }
 
-    /// Entrega plugins ya descargados para que se destruyan en el hilo de plugins. Si no se hiciera,
+    /// Entrega plugins ya descargados para que se destruyan en el hilo que los creó. Si no se hiciera,
     /// el último dueño (el motor o el hilo de audio) los destruiría en un hilo equivocado y puede
     /// cerrar el programa.
     pub fn retire(&self, plugins: Vec<Arc<Mutex<Plugin>>>) {
-        if !plugins.is_empty() {
-            self.send(Cmd::Retire(plugins));
+        let Ok(mut threads) = self.threads.lock() else { return };
+        for p in plugins {
+            let ptr = Arc::as_ptr(&p) as usize;
+            let id = threads.iter().find(|(_, t)| t.plugin == Some(ptr)).map(|(id, _)| *id);
+            match id.and_then(|id| threads.remove(&id)) {
+                Some(t) => {
+                    let _ = t.tx.send(Cmd::Retire(vec![p]));
+                    let _ = t.tx.send(Cmd::Shutdown);
+                }
+                // Sin hilo conocido (ya terminó): no hay mejor sitio que este.
+                None => drop(p),
+            }
         }
     }
 }
 
 impl Drop for Host {
     fn drop(&mut self) {
-        self.send(Cmd::Shutdown);
+        if let Ok(t) = self.threads.lock() {
+            for th in t.values() {
+                let _ = th.tx.send(Cmd::Shutdown);
+            }
+        }
     }
 }
 
@@ -110,35 +167,35 @@ struct Entry {
     window: Option<PluginWindow>,
 }
 
+/// Cuerpo del hilo de un plugin: carga uno y atiende su ventana hasta que se descarga.
 fn run(rx: Receiver<Cmd>) {
     let _com = ComScope::new();
     let mut host = match Vst3Host::builder().sample_rate(RATE).block_size(BLOCK).build() {
         Ok(h) => h,
         Err(e) => {
             log::error!("vst3: no se pudo iniciar el anfitrión: {e}");
-            // Sigue vivo para contestar con el error en vez de colgar a quien pregunte.
             while let Ok(c) = rx.recv() {
                 match c {
-                    Cmd::Load(_, _, r) => {
+                    Cmd::Load(_, r) => {
                         let _ = r.send(Err(format!("no se pudo iniciar VST3: {e}")));
                     }
-                    Cmd::OpenEditor(_, r) => {
+                    Cmd::OpenEditor(r) => {
                         let _ = r.send(Err("sin plugins".into()));
                     }
-                    Cmd::Save(_, r) => {
+                    Cmd::Save(r) => {
                         let _ = r.send(None);
                     }
-                    Cmd::Drop(_) | Cmd::Retire(_) => {}
+                    Cmd::Drop | Cmd::Retire(_) => {}
                     Cmd::Shutdown => return,
                 }
             }
             return;
         }
     };
-    let mut entries: HashMap<u64, Entry> = HashMap::new();
+    let mut entry: Option<Entry> = None;
     loop {
-        let any_window = entries.values().any(|e| e.window.is_some());
-        // Sin ventanas abiertas el hilo duerme del todo; con alguna, atiende sus eventos ~60 veces por segundo.
+        let any_window = entry.as_ref().is_some_and(|e| e.window.is_some());
+        // Sin ventana abierta el hilo duerme del todo; con ella, atiende sus eventos ~60 veces por segundo.
         let cmd = if any_window {
             match rx.recv_timeout(Duration::from_millis(16)) {
                 Ok(c) => Some(c),
@@ -153,38 +210,42 @@ fn run(rx: Receiver<Cmd>) {
         };
         if let Some(cmd) = cmd {
             match cmd {
-                Cmd::Shutdown => return,
-                Cmd::Load(id, spec, reply) => {
+                Cmd::Shutdown => {
+                    if let Some(mut e) = entry.take() {
+                        if let Some(w) = e.window.as_mut() {
+                            w.close();
+                        }
+                    }
+                    return;
+                }
+                Cmd::Load(spec, reply) => {
                     let r = load(&mut host, &spec);
                     if let Ok(l) = &r {
-                        entries.insert(
-                            id,
-                            Entry {
-                                plugin: l.plugin.clone(),
-                                window: None,
-                            },
-                        );
+                        entry = Some(Entry {
+                            plugin: l.plugin.clone(),
+                            window: None,
+                        });
                     }
                     let _ = reply.send(r);
                 }
-                Cmd::OpenEditor(id, reply) => {
-                    let r = match entries.get_mut(&id) {
+                Cmd::OpenEditor(reply) => {
+                    let r = match entry.as_mut() {
                         None => Err("plugin no cargado".to_string()),
                         Some(e) => open_window(e),
                     };
                     let _ = reply.send(r);
                 }
-                Cmd::Save(id, reply) => {
-                    let state = entries
-                        .get(&id)
+                Cmd::Save(reply) => {
+                    let state = entry
+                        .as_ref()
                         .and_then(|e| e.plugin.lock().ok().and_then(|p| p.save_state().ok()));
                     let _ = reply.send(state);
                 }
                 Cmd::Retire(list) => {
                     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(list)));
                 }
-                Cmd::Drop(id) => {
-                    if let Some(mut e) = entries.remove(&id) {
+                Cmd::Drop => {
+                    if let Some(mut e) = entry.take() {
                         if let Some(w) = e.window.as_mut() {
                             w.close();
                         }
@@ -193,18 +254,16 @@ fn run(rx: Receiver<Cmd>) {
             }
         }
         pump();
-        for e in entries.values_mut() {
-            let closed = match e.window.as_ref() {
-                Some(w) => {
-                    let _ = w.service_platform_events();
-                    w.closed_by_user() || !w.is_open()
-                }
-                None => false,
-            };
-            if closed {
-                if let Some(mut w) = e.window.take() {
-                    w.close();
-                }
+        let closed = match entry.as_ref().and_then(|e| e.window.as_ref()) {
+            Some(w) => {
+                let _ = w.service_platform_events();
+                w.closed_by_user() || !w.is_open()
+            }
+            None => false,
+        };
+        if closed {
+            if let Some(mut w) = entry.as_mut().and_then(|e| e.window.take()) {
+                w.close();
             }
         }
     }

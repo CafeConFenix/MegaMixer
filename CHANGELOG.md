@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.5
+
+- Fix: plugins failed with "plugin takes too long to load". All plugins used to share one control thread, so one slow or stuck plugin (Waves shells, Ozone, licence checks) blocked every other one. Each plugin now has its own thread, and the load timeout is 120 s.
+
 ## 0.2.4
 
 - VST diagnostics: each plugin now shows whether audio reaches it, whether it changes it, or whether its window is holding up the audio, and the dialog warns when the app/mic is not going through Mega Mixer.
