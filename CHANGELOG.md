@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- Fix: effects on an app were not audible unless a parking device was set. Without one, Mega Mixer now mutes the app's own session and plays the processed copy, so VST effects work without VB-Cable.
+
 ## 0.2.1
 
 - Fix: adding a VST3 effect did nothing in the installed app (the plugin id was sent with the wrong name). Errors opening or loading a plugin are now shown instead of staying silent.

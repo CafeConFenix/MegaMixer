@@ -368,16 +368,20 @@ impl Engine {
                     outputs: pb.outputs_of(key).into_iter().filter(present).collect(),
                     fx: has_fx(&m.cfg, key, &pb.outputs_of(key)),
                 };
-                if parking == Parking::None
-                    && key != SYSTEM_KEY
-                    && (view.gain_pct > 100 || view.outputs.len() > 1 || view.fx)
-                {
+                if parking == Parking::None && key != SYSTEM_KEY && (view.gain_pct > 100 || view.outputs.len() > 1) {
                     needs_parking.push(name.clone());
                 }
                 let action = if view.outputs.is_empty() && pb.has_any(key) && !view.muted {
                     Action::Fallback(fader_to_gain(view.gain_pct).min(1.0))
                 } else {
-                    Action::Plan(plan_source(&view, &parking, true))
+                    // Con efectos y sin aparcamiento se silencia la sesión original: es la única forma
+                    // de que el audio pase por los plugins sin instalar nada.
+                    let park = if view.fx && parking == Parking::None {
+                        Parking::MuteSession
+                    } else {
+                        parking.clone()
+                    };
+                    Action::Plan(plan_source(&view, &park, true))
                 };
                 let levels = view
                     .outputs

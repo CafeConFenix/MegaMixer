@@ -99,7 +99,7 @@ Un fader al máximo equivale a 100 % (para el boost, usa el fader de la pantalla
 
 Pulsa **FX** bajo cualquier programa o el micrófono para añadir efectos VST3 (ecualizador, compresor, reverb…), o pulsa un cable y elige *Efectos de este cable…* para afectar solo a ese camino programa → salida. Los plugins actúan de arriba abajo antes del fader; *Abrir mandos* abre la ventana del plugin. Los ajustes se guardan.
 
-- Los programas con efectos necesitan un dispositivo de aparcamiento; el micrófono funciona directo.
+- Los programas con efectos funcionan mejor con un dispositivo de aparcamiento; sin él, Mega Mixer silencia la sesión original del programa y reproduce la copia con efectos. El micrófono solo se oye con *Escuchar* activado.
 - Solo efectos VST3 (sin VST2 ni instrumentos). Se buscan las carpetas estándar y puedes añadir más.
 - Windows ARM no carga plugins x64. Los plugins corren dentro de Mega Mixer: uno que se cuelgue puede cerrar la app (si da errores repetidos se desactiva solo).
 - No hay cadena maestra por salida: pon el efecto en cada cable.
@@ -150,8 +150,8 @@ Todos los textos de la interfaz están en `ui/i18n.js`. Copia el bloque `en`, ca
 Lo hace GitHub Actions solo en cada subida a `main` (`.github/workflows/build.yml`) y genera instaladores x64 y ARM64. Para publicar una versión, crea una etiqueta:
 
 ```bash
-git tag v0.2.1
-git push origin v0.2.1
+git tag v0.2.2
+git push origin v0.2.2
 ```
 
 En tu PC (necesitas Rust y Node.js):

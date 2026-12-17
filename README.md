@@ -99,7 +99,7 @@ A fader at the top equals 100% (use the on-screen fader for boost). On Windows a
 
 Press **FX** under any app or the microphone to add VST3 effects (EQ, compressor, reverb…), or click a cable and choose *Effects on this cable…* to affect only that app → output path. Plugins run top to bottom before the fader; use *Open controls* to tweak a plugin in its own window. Settings are saved and restored.
 
-- Apps with effects need a [parking device](#boost-and-multiple-outputs-the-parking-device); the microphone works directly.
+- Apps with effects work best with a [parking device](#boost-and-multiple-outputs-the-parking-device); without one, Mega Mixer mutes the app's own session and plays the processed copy. The microphone is only heard with *Listen* on.
 - Only VST3 effects (no VST2, no instruments). Standard VST3 folders are scanned; you can add more.
 - Windows on ARM cannot load x64 plugins. Plugins run inside Mega Mixer, so a plugin that crashes natively can take the app down (one that keeps erroring is switched off automatically).
 - There is no master chain per output: put the effect on each cable instead.
@@ -150,8 +150,8 @@ All interface text lives in `ui/i18n.js`. Copy the `en` block, change its key (f
 GitHub Actions does it on every push to `main` (`.github/workflows/build.yml`), producing x64 and ARM64 installers. To publish a release, push a tag:
 
 ```bash
-git tag v0.2.1
-git push origin v0.2.1
+git tag v0.2.2
+git push origin v0.2.2
 ```
 
 Locally (you need Rust and Node.js):
