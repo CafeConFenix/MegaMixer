@@ -146,7 +146,7 @@ impl Host {
                     let _ = t.tx.send(Cmd::Shutdown);
                 }
                 // Sin hilo conocido (ya terminó): no hay mejor sitio que este.
-                None => drop(p),
+                None => std::mem::forget(p),
             }
         }
     }
@@ -186,10 +186,10 @@ fn run(rx: Receiver<Cmd>) {
                         let _ = r.send(None);
                     }
                     Cmd::Drop | Cmd::Retire(_) => {}
-                    Cmd::Shutdown => return,
+                    Cmd::Shutdown => park_forever(),
                 }
             }
-            return;
+            park_forever();
         }
     };
     let mut entry: Option<Entry> = None;
@@ -200,12 +200,12 @@ fn run(rx: Receiver<Cmd>) {
             match rx.recv_timeout(Duration::from_millis(16)) {
                 Ok(c) => Some(c),
                 Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Disconnected) => park_forever(),
             }
         } else {
             match rx.recv() {
                 Ok(c) => Some(c),
-                Err(_) => return,
+                Err(_) => park_forever(),
             }
         };
         if let Some(cmd) = cmd {
@@ -215,8 +215,9 @@ fn run(rx: Receiver<Cmd>) {
                         if let Some(w) = e.window.as_mut() {
                             w.close();
                         }
+                        std::mem::forget(e);
                     }
-                    return;
+                    park_forever();
                 }
                 Cmd::Load(spec, reply) => {
                     let r = load(&mut host, &spec);
@@ -241,14 +242,15 @@ fn run(rx: Receiver<Cmd>) {
                         .and_then(|e| e.plugin.lock().ok().and_then(|p| p.save_state().ok()));
                     let _ = reply.send(state);
                 }
-                Cmd::Retire(list) => {
-                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(list)));
-                }
+                // Destruir un plugin de terceros (terminate, FreeLibrary, su ventana) cuelga o cierra
+                // el programa en muchos casos (Waves, etc.): se deja aparcado, parado y sin ventana.
+                Cmd::Retire(list) => std::mem::forget(list),
                 Cmd::Drop => {
                     if let Some(mut e) = entry.take() {
                         if let Some(w) = e.window.as_mut() {
                             w.close();
                         }
+                        std::mem::forget(e);
                     }
                 }
             }
@@ -264,8 +266,17 @@ fn run(rx: Receiver<Cmd>) {
         if closed {
             if let Some(mut w) = entry.as_mut().and_then(|e| e.window.take()) {
                 w.close();
+                std::mem::forget(w);
             }
         }
+    }
+}
+
+/// El hilo no termina nunca: salir descargaría el módulo del plugin y cerraría COM con sus objetos
+/// todavía vivos, que es justo lo que cuelga a algunos plugins. El proceso lo limpia todo al salir.
+fn park_forever() -> ! {
+    loop {
+        std::thread::park();
     }
 }
 

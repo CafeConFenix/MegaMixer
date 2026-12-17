@@ -1,6 +1,6 @@
 [package]
 name = "mega-mixer"
-version = "0.2.6"
+version = "0.2.7"
 edition = "2021"
 description = "Lightweight per-app audio router and mixer for Windows"
 license = "MIT"

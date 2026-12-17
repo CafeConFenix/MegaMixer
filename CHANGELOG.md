@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.7
+
+- Fix: Mega Mixer froze and closed when removing a VST plugin. Third-party plugins often hang or crash when they are destroyed, so a removed plugin is now closed, stopped and left parked in the background (a little memory is kept until you quit) instead of being unloaded.
+
 ## 0.2.6
 
 - Fix: effects added to an app that was already being copied by Mega Mixer (several outputs, boost) never received audio ("No audio reaching it"), because the running copy kept its own empty plugin chain. Chains are now shared from the start.
