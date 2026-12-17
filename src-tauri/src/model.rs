@@ -127,6 +127,8 @@ pub struct Model {
     pub fx_opened: Vec<u64>,
     /// Fuentes cuyo audio pasa ahora mismo por Mega Mixer (tienen una copia en marcha).
     pub fx_routed: std::collections::BTreeSet<String>,
+    /// La última vez no se cerró bien: los plugins han arrancado desactivados.
+    pub fx_safe: bool,
 }
 
 pub struct Shared {
@@ -367,6 +369,7 @@ impl Model {
             fx_scanning: self.fx_scanning,
             fx_scanned: self.fx_scanned,
             fx_routed: self.fx_routed.iter().cloned().collect(),
+            fx_safe: self.fx_safe,
             fx_folders: self.cfg.fx_folders.clone(),
             scenes: self.cfg.scenes.iter().map(|s| s.name.clone()).collect(),
             hotkeys: self.cfg.hotkeys.clone(),
@@ -472,5 +475,6 @@ pub struct Snapshot {
     pub fx_scanning: bool,
     pub fx_scanned: bool,
     pub fx_routed: Vec<String>,
+    pub fx_safe: bool,
     pub fx_folders: Vec<String>,
 }

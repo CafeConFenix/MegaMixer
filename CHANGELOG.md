@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.9
+
+- Safe mode for VST: if Mega Mixer did not close cleanly last time (a plugin crashed it), every plugin starts switched off and is not loaded; turn them back on one by one. The first start after this update also starts with plugins off. Plugins that are switched off are no longer loaded, which also saves memory.
+
 ## 0.2.8
 
 - Fix: "plugin not loaded" when opening a plugin's controls after changing its chain (bypass, adding or reordering plugins). Only plugins that are really removed are retired now.

@@ -158,7 +158,11 @@ impl FxManager {
         // Carga lo que falta, cada plugin en su propio hilo: cargar uno puede tardar segundos.
         for (_, chain) in &wanted {
             for s in chain.iter() {
-                if self.live.contains_key(&s.uid) || self.pending.contains(&s.uid) || self.broken.contains_key(&s.uid) {
+                if s.bypass
+                    || self.live.contains_key(&s.uid)
+                    || self.pending.contains(&s.uid)
+                    || self.broken.contains_key(&s.uid)
+                {
                     continue;
                 }
                 self.pending.insert(s.uid);
@@ -222,6 +226,13 @@ impl FxManager {
                         },
                         has_editor: l.has_editor,
                         error: None,
+                    }
+                } else if s.bypass && !self.pending.contains(&s.uid) {
+                    FxLive {
+                        status: "off",
+                        has_editor: false,
+                        error: None,
+                        audio: "none",
                     }
                 } else {
                     FxLive {

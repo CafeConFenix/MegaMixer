@@ -302,6 +302,31 @@ impl Config {
         base.join("MegaMixer").join("config.json")
     }
 
+    fn dir() -> PathBuf {
+        Self::path()
+            .parent()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
+
+    /// Marca el arranque. Devuelve `true` si la vez anterior no terminó bien (el archivo `running.lock`
+    /// sigue ahí) o si es la primera vez con esta protección: entonces los plugins no se cargan solos.
+    pub fn guard_start() -> bool {
+        let dir = Self::dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let lock = dir.join("running.lock");
+        let seen = dir.join("fx-guard-1");
+        let unsafe_start = lock.exists() || !seen.exists();
+        let _ = std::fs::write(&seen, b"1");
+        let _ = std::fs::write(&lock, std::process::id().to_string());
+        unsafe_start
+    }
+
+    /// Salida limpia: borra la marca de arranque.
+    pub fn guard_end() {
+        let _ = std::fs::remove_file(Self::dir().join("running.lock"));
+    }
+
     pub fn exists() -> bool {
         Self::path().exists()
     }

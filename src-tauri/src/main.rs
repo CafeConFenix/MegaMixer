@@ -903,17 +903,28 @@ fn quit_app(app: &AppHandle) {
     if let Some(tx) = st.midi.lock().unwrap().as_ref() {
         let _ = tx.send(midi::Cmd::Stop);
     }
+    Config::guard_end();
     app.exit(0);
 }
 
 fn main() {
     let first_run = !Config::exists();
     let system_language = windows_language();
+    let mut cfg = Config::load();
+    // Si la última vez se cerró de golpe, un plugin pudo ser la causa: arrancan todos desactivados.
+    let fx_safe = Config::guard_start() && cfg.fx.values().flatten().any(|s| !s.bypass);
+    if fx_safe {
+        for s in cfg.fx.values_mut().flatten() {
+            s.bypass = true;
+        }
+    }
     let shared = Arc::new(Shared {
         ui_visible: AtomicBool::new(false),
         fx_host: std::sync::OnceLock::new(),
         model: Mutex::new(Model {
-            cfg: Config::load(),
+            cfg,
+            fx_safe,
+            cfg_dirty: fx_safe,
             system_language: system_language.clone(),
             ..Default::default()
         }),
@@ -1092,10 +1103,14 @@ fn main() {
         .expect("error al arrancar Mega Mixer")
         .run(|_app, event| {
             // Sin ventana el programa sigue vivo en la bandeja; solo `quit_app` lo cierra (con código).
-            if let RunEvent::ExitRequested { api, code, .. } = event {
-                if code.is_none() {
-                    api.prevent_exit();
+            match event {
+                RunEvent::ExitRequested { api, code, .. } => {
+                    if code.is_none() {
+                        api.prevent_exit();
+                    }
                 }
+                RunEvent::Exit => Config::guard_end(),
+                _ => {}
             }
         });
 }

@@ -350,6 +350,7 @@ function renderFx() {
   const nr = $('#fxRoute');
   nr.hidden = !slots.length || (S.fx_routed || []).includes(src);
   nr.textContent = t(src === 'mic' ? 'fx.noRouteMic' : 'fx.noRoute');
+  $('#fxSafe').hidden = !S.fx_safe || !slots.length;
   const sel = $('#fxAdd');
   const keep = sel.value;
   const cat = S.fx_catalog || [];
@@ -1100,7 +1101,7 @@ function demoApi() {
     monitor: false,
     levels: [],
     settings: { autostart: true, start_minimized: true, parking: { kind: 'none' }, mic_device: null, language: null, system_language: q.get('lang') || navigator.language.slice(0, 2),
-      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.2.8', arch: 'x86_64' },
+      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.2.9', arch: 'x86_64' },
     goxlr: { enabled: true, live: { connected: false, serial: null, volumes: {} }, bindings: [], channels: gxChannels },
     midi: { enabled: true, live: { ports: [], learning: null }, bindings: [] },
     warnings: [],
