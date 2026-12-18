@@ -199,11 +199,11 @@ impl Chain {
                         let (i, o) = (&mut b.inputs[c], &b.outputs[c]);
                         i.copy_from_slice(o);
                     }
-                } else if {
+                } else {
                     s.stats.errors.fetch_add(1, Ordering::Relaxed);
-                    s.errors.fetch_add(1, Ordering::Relaxed) + 1 >= MAX_ERRORS
-                } {
-                    s.failed.store(true, Ordering::Relaxed);
+                    if s.errors.fetch_add(1, Ordering::Relaxed) + 1 >= MAX_ERRORS {
+                        s.failed.store(true, Ordering::Relaxed);
+                    }
                 }
             }
             for (i, f) in chunk.chunks_exact_mut(CHANNELS).enumerate() {

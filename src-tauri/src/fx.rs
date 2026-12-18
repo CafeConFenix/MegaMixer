@@ -21,6 +21,8 @@ const COLLECT_EVERY: Duration = Duration::from_secs(8);
 enum Msg {
     Loaded(u64, Result<Loaded, String>),
     State(u64, Vec<u8>),
+    /// El hilo que recoge estados ha terminado.
+    CollectDone,
 }
 
 struct Live {
@@ -119,8 +121,8 @@ impl FxManager {
                         }
                     }
                 }
+                Msg::CollectDone => self.collecting = false,
                 Msg::State(uid, bytes) => {
-                    self.collecting = false;
                     if let Some(slot) = m.cfg.fx_slot_mut(uid) {
                         let b64 = base64(&bytes);
                         if slot.state != b64 {
@@ -130,6 +132,16 @@ impl FxManager {
                     }
                 }
             }
+        }
+
+        // Sin plugins configurados ni cargados no hay nada que revisar.
+        if m.cfg.fx.is_empty()
+            && self.live.is_empty()
+            && self.pending.is_empty()
+            && self.broken.is_empty()
+            && self.applied.values().all(|s| s.is_empty())
+        {
+            return;
         }
 
         let wanted = Self::wanted(&m.cfg);
@@ -291,8 +303,7 @@ impl FxManager {
                         let _ = tx.send(Msg::State(uid, s));
                     }
                 }
-                // Marca el final aunque no haya llegado nada.
-                let _ = tx.send(Msg::State(0, Vec::new()));
+                let _ = tx.send(Msg::CollectDone);
             });
         }
     }

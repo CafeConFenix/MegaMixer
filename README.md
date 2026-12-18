@@ -154,8 +154,8 @@ All interface text lives in `ui/i18n.js`. Copy the `en` block, change its key (f
 GitHub Actions does it on every push to `main` (`.github/workflows/build.yml`), producing x64 and ARM64 installers. To publish a release, push a tag:
 
 ```bash
-git tag v0.3.1
-git push origin v0.3.1
+git tag v0.3.2
+git push origin v0.3.2
 ```
 
 Locally (you need Rust and Node.js):

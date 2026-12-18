@@ -608,7 +608,7 @@ function cableMenu(k, o, ev) {
     <label class="cm-row"><span>${esc(t('cable.level'))}</span><output>${lv} %</output></label>
     <input type="range" min="0" max="100" step="1" value="${lv}" aria-label="${esc(t('cable.level'))}">
     <p class="cm-help">${esc(t('cable.levelHelp'))}</p>
-    <hr><button data-fx="1" class="cm-fx">${esc(t('fx.cable'))}${fxCount(k + '\u001f' + o) ? ' (' + fxCount(k + '\u001f' + o) + ')' : ''}</button>
+    <hr><button data-fx="1" class="cm-fx">${esc(t('cable.fx'))}${fxCount(k + '\u001f' + o) ? ' (' + fxCount(k + '\u001f' + o) + ')' : ''}</button>
     <button data-remove="1">${esc(t('cable.remove'))}</button>`;
   m.style.position = 'fixed';
   m.style.top = Math.min(ev.clientY + 10, innerHeight - 230) + 'px';
@@ -1198,7 +1198,7 @@ function demoApi() {
     monitor: false,
     levels: [],
     settings: { autostart: true, start_minimized: true, parking: { kind: 'none' }, mic_device: null, language: null, system_language: q.get('lang') || navigator.language.slice(0, 2),
-      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.3.1', arch: 'x86_64' },
+      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.3.2', arch: 'x86_64' },
     goxlr: { enabled: true, live: { connected: false, serial: null, volumes: {} }, bindings: [], channels: gxChannels },
     midi: { enabled: true, live: { ports: [], learning: null }, bindings: [] },
     warnings: [],

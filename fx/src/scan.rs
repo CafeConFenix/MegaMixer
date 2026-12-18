@@ -71,6 +71,6 @@ pub fn scan(extra: &[PathBuf]) -> Vec<FxInfo> {
             });
         }
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|f| f.name.to_lowercase());
     out
 }

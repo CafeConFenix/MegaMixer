@@ -556,20 +556,7 @@ impl Engine {
                 ),
             );
         }
-        // Cadenas de plugins de cada ruta (las de los cables siguen el orden de las salidas).
-        let mut route_fx: HashMap<String, RouteFx> = HashMap::new();
-        if let Some(mgr) = self.fx.as_mut() {
-            for (key, (spec, _, _)) in &wanted {
-                route_fx.insert(
-                    key.clone(),
-                    RouteFx {
-                        source: mgr.chain(key),
-                        cables: spec.outputs.iter().map(|o| mgr.cable_chain(key, o)).collect(),
-                    },
-                );
-            }
-        }
-        self.sync_routes(wanted, route_fx);
+        self.sync_routes(wanted);
         {
             let routed: BTreeSet<String> = self.routes.keys().cloned().collect();
             let mut m = self.shared.model.lock().unwrap();
@@ -584,7 +571,7 @@ impl Engine {
         self.applied_policy.retain(|pid, _| alive.contains(pid));
     }
 
-    fn sync_routes(&mut self, wanted: HashMap<String, (RouteSpec, f32, Vec<f32>)>, mut fx: HashMap<String, RouteFx>) {
+    fn sync_routes(&mut self, wanted: HashMap<String, (RouteSpec, f32, Vec<f32>)>) {
         self.routes.retain(|k, _| wanted.contains_key(k));
         self.failed.retain(|k| wanted.contains_key(k));
         for (key, (spec, gain, levels)) in wanted {
@@ -612,7 +599,14 @@ impl Engine {
                 self.retry_at.remove(&key);
                 self.failed.remove(&key);
             }
-            let rfx = fx.remove(&key).unwrap_or_else(|| RouteFx::none(spec.outputs.len()));
+            // Las cadenas de plugins de esta ruta: una para la fuente y una por cable.
+            let rfx = match self.fx.as_mut() {
+                Some(mgr) => RouteFx {
+                    source: mgr.chain(&key),
+                    cables: spec.outputs.iter().map(|o| mgr.cable_chain(&key, o)).collect(),
+                },
+                None => RouteFx::none(spec.outputs.len()),
+            };
             let route = Route::start(spec.source.clone(), spec.outputs.clone(), gain, rfx);
             route.set_levels(&levels);
             self.routes.insert(key, LiveRoute { spec, route });

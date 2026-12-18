@@ -53,7 +53,7 @@ fn empty_chain_is_transparent() {
 #[test]
 fn scan_finds_only_effects_in_extra_folder() {
     let Some((root, _)) = bundle("scan") else { return };
-    let found = scan(&[root.clone()]);
+    let found = scan(std::slice::from_ref(&root));
     let mine: Vec<_> = found.iter().filter(|f| f.path.contains("MegaTest.vst3")).collect();
     assert_eq!(mine.len(), 1, "{found:?}");
     assert_eq!(mine[0].name, "Mega FX Test Gain");

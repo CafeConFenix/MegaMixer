@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- Fix: the "Effects on this cable…" button in the cable menu showed a missing-text key.
+- Cleanup: less work in the audio engine when no plugins are configured, plugin chains for a route are only built when it starts, and small code tidy-ups.
+
 ## 0.3.1
 
 - Fix: dragging apps and outputs to reorder them showed a "not allowed" cursor and did nothing in the installed app. Reordering now uses plain pointer dragging instead of the browser's drag and drop.
