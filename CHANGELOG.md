@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.3
+
+- Fix: VST plugins were switched off at every PC start. Shutting down or restarting Windows kills the app without a clean exit, and the safe mode took that for a crash. It now only counts when the previous run ended abruptly during the same Windows session. If your plugins are still switched off from before, turn them on once and they will stay on.
+- Fix: an unexpected internal error while routing audio no longer closes the app or leaves the routing dead. The failing capture or output is retried, the audio engine restarts itself, and a poisoned lock can no longer take the whole app down.
+- Internal errors are now written to the log (Settings → Diagnostics) with file and line, to make problems easy to report.
+
 ## 0.3.2
 
 - Fix: the "Effects on this cable…" button in the cable menu showed a missing-text key.

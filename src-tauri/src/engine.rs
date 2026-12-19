@@ -61,7 +61,8 @@ pub fn spawn(shared: Arc<Shared>, notify: Notifier) -> mpsc::Sender<Cmd> {
                     Ok(e) => break e,
                     Err(e) => {
                         crate::log(&format!("servicio de audio no disponible: {e}"));
-                        shared.model.lock().unwrap().warnings = vec![Warning::new("audio_service")];
+                        shared.model.lock().unwrap_or_else(|p| p.into_inner()).warnings =
+                            vec![Warning::new("audio_service")];
                         notify(Notify::State);
                         match rx.recv_timeout(AUDIO_SERVICE_RETRY) {
                             Ok(Cmd::Shutdown(ack)) => {
@@ -74,7 +75,17 @@ pub fn spawn(shared: Arc<Shared>, notify: Notifier) -> mpsc::Sender<Cmd> {
                     }
                 }
             };
-            eng.run(rx);
+            // Un fallo inesperado en una pasada no debe dejar el enrutado muerto ni cerrar el programa.
+            loop {
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| eng.run(&rx)));
+                match r {
+                    Ok(()) => break,
+                    Err(_) => {
+                        crate::log("el motor de audio ha fallado; se reinicia");
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                }
+            }
         })
         .expect("hilo del motor");
     tx
@@ -166,7 +177,7 @@ impl Engine {
         })
     }
 
-    fn run(&mut self, rx: mpsc::Receiver<Cmd>) {
+    fn run(&mut self, rx: &mpsc::Receiver<Cmd>) {
         let mut tick: u32 = 0;
         let mut last_steps: Vec<(String, u32)> = Vec::new();
         loop {
@@ -298,7 +309,7 @@ impl Engine {
         let mic_fx;
         let mut save = None;
         {
-            let mut m = self.shared.model.lock().unwrap();
+            let mut m = self.shared.model.lock().unwrap_or_else(|p| p.into_inner());
             m.outputs = self.outputs.clone();
             m.icons.extend(new_icons);
             if let Some(inputs) = inputs {
@@ -559,7 +570,7 @@ impl Engine {
         self.sync_routes(wanted);
         {
             let routed: BTreeSet<String> = self.routes.keys().cloned().collect();
-            let mut m = self.shared.model.lock().unwrap();
+            let mut m = self.shared.model.lock().unwrap_or_else(|p| p.into_inner());
             if m.fx_routed != routed {
                 m.fx_routed = routed;
             }
@@ -616,7 +627,7 @@ impl Engine {
     /// Al salir: guarda el estado de los plugins que se han editado.
     fn collect_fx(&mut self) {
         if let Some(mgr) = self.fx.as_mut() {
-            let mut m = self.shared.model.lock().unwrap();
+            let mut m = self.shared.model.lock().unwrap_or_else(|p| p.into_inner());
             mgr.collect_now(&mut m.cfg);
             let cfg = m.cfg.clone();
             drop(m);
@@ -670,7 +681,7 @@ impl Engine {
     fn restore(&mut self) {
         self.routes.clear();
         let (pb, cfg) = {
-            let m = self.shared.model.lock().unwrap();
+            let m = self.shared.model.lock().unwrap_or_else(|p| p.into_inner());
             (m.patchbay(), m.cfg.clone())
         };
         for i in 0..self.sessions.len() {

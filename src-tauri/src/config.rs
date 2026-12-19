@@ -318,11 +318,15 @@ impl Config {
         let dir = Self::dir();
         let _ = std::fs::create_dir_all(&dir);
         let lock = dir.join("running.lock");
-        let seen = dir.join("fx-guard-1");
-        let unsafe_start = lock.exists() || !seen.exists();
-        let _ = std::fs::write(&seen, b"1");
-        let _ = std::fs::write(&lock, std::process::id().to_string());
-        unsafe_start
+        let boot = boot_epoch();
+        // Apagar o reiniciar el PC mata el programa sin salida limpia: no es un fallo. Solo cuenta
+        // como cierre brusco si el archivo es de este mismo arranque de Windows.
+        let crashed = std::fs::read_to_string(&lock)
+            .ok()
+            .and_then(|s| s.split_whitespace().nth(1).and_then(|b| b.parse::<i64>().ok()))
+            .is_some_and(|b| (b - boot).abs() <= 10);
+        let _ = std::fs::write(&lock, format!("{} {boot}", std::process::id()));
+        crashed
     }
 
     /// Salida limpia: borra la marca de arranque.
@@ -357,4 +361,21 @@ impl Config {
 
 pub fn log_path() -> PathBuf {
     Config::path().with_file_name("mega-mixer.log")
+}
+
+/// Momento (segundos Unix) en que arrancó Windows; 0 fuera de Windows.
+fn boot_epoch() -> i64 {
+    #[cfg(windows)]
+    {
+        let up = (unsafe { windows::Win32::System::SystemInformation::GetTickCount64() } / 1000) as i64;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        now - up
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
 }

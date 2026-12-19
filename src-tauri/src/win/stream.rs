@@ -160,9 +160,17 @@ impl Route {
             let (stop, failed) = (stop.clone(), failed.clone());
             threads.push(std::thread::spawn(move || {
                 let _com = ComGuard::init();
-                if let Err(e) = render_loop(&dev, &fifo, &stop) {
-                    crate::log(&format!("salida {dev}: {e}"));
-                    failed.store(true, Ordering::Relaxed);
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| render_loop(&dev, &fifo, &stop)));
+                match r {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => {
+                        crate::log(&format!("salida {dev}: {e}"));
+                        failed.store(true, Ordering::Relaxed);
+                    }
+                    Err(_) => {
+                        crate::log(&format!("salida {dev}: fallo interno"));
+                        failed.store(true, Ordering::Relaxed);
+                    }
                 }
             }));
         }
@@ -171,9 +179,19 @@ impl Route {
             let lv = levels.clone();
             threads.push(std::thread::spawn(move || {
                 let _com = ComGuard::init();
-                if let Err(e) = capture_loop(&source, &fifos, &lv, &fx, &stop, &g, &p) {
-                    crate::log(&format!("captura {source:?}: {e}"));
-                    failed.store(true, Ordering::Relaxed);
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    capture_loop(&source, &fifos, &lv, &fx, &stop, &g, &p)
+                }));
+                match r {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => {
+                        crate::log(&format!("captura {source:?}: {e}"));
+                        failed.store(true, Ordering::Relaxed);
+                    }
+                    Err(_) => {
+                        crate::log(&format!("captura {source:?}: fallo interno"));
+                        failed.store(true, Ordering::Relaxed);
+                    }
                 }
             }));
         }

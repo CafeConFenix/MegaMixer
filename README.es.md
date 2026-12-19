@@ -154,8 +154,8 @@ Todos los textos de la interfaz están en `ui/i18n.js`. Copia el bloque `en`, ca
 Lo hace GitHub Actions solo en cada subida a `main` (`.github/workflows/build.yml`) y genera instaladores x64 y ARM64. Para publicar una versión, crea una etiqueta:
 
 ```bash
-git tag v0.3.2
-git push origin v0.3.2
+git tag v0.3.3
+git push origin v0.3.3
 ```
 
 En tu PC (necesitas Rust y Node.js):

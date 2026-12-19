@@ -167,13 +167,13 @@ enum Effect {
 
 impl AppState {
     fn engine(&self, cmd: engine::Cmd) {
-        if let Some(tx) = self.engine.lock().unwrap().as_ref() {
+        if let Some(tx) = self.engine.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
             let _ = tx.send(cmd);
         }
     }
 
     fn goxlr(&self, cmd: goxlr::Cmd) {
-        if let Some(tx) = self.goxlr.lock().unwrap().as_ref() {
+        if let Some(tx) = self.goxlr.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
             let _ = tx.send(cmd);
         }
     }
@@ -188,7 +188,7 @@ impl AppState {
     }
 
     fn model(&self) -> std::sync::MutexGuard<'_, Model> {
-        self.shared.model.lock().unwrap()
+        self.shared.model.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Abre los controladores MIDI solo si se usan.
@@ -239,7 +239,7 @@ fn apply_mute(m: &mut Model, target: &str, mute: bool, out: &mut Vec<Effect>) {
 fn emit_state(app: &AppHandle, only_if_changed: bool) {
     let st = app.state::<AppState>();
     let snap = st.model().snapshot();
-    let mut last = st.last_snapshot.lock().unwrap();
+    let mut last = st.last_snapshot.lock().unwrap_or_else(|p| p.into_inner());
     if only_if_changed && last.as_ref() == Some(&snap) {
         return;
     }
@@ -503,7 +503,7 @@ fn register_hotkeys(app: &AppHandle) {
             Err(_) => errors.push(hk.keys),
         }
     }
-    *st.hotkeys.lock().unwrap() = map;
+    *st.hotkeys.lock().unwrap_or_else(|p| p.into_inner()) = map;
     st.model().hotkey_errors = errors;
 }
 
@@ -821,7 +821,12 @@ fn handle_midi_message(st: &AppState, m: &mut Model, ev: MidiEvent, fx: &mut Vec
         m.midi.learning = None;
         m.cfg_dirty = true;
         // Que la pulsación con la que se ha aprendido no cuente como la primera.
-        st.midi_buttons.lock().unwrap().entry(ctl).or_default().update(ev.value);
+        st.midi_buttons
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .entry(ctl)
+            .or_default()
+            .update(ev.value);
         return true;
     }
 
@@ -835,7 +840,13 @@ fn handle_midi_message(st: &AppState, m: &mut Model, ev: MidiEvent, fx: &mut Vec
     if matching.is_empty() {
         return false;
     }
-    let pressed = st.midi_buttons.lock().unwrap().entry(ctl).or_default().update(ev.value);
+    let pressed = st
+        .midi_buttons
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .entry(ctl)
+        .or_default()
+        .update(ev.value);
     for b in matching {
         match b.action {
             MidiAction::Volume => apply_volume(m, &b.target, value_to_pct(ev.value, 100), fx),
@@ -908,7 +919,7 @@ fn quit_app(app: &AppHandle) {
     st.engine(engine::Cmd::Shutdown(tx));
     let _ = rx.recv_timeout(Duration::from_secs(3));
     st.goxlr(goxlr::Cmd::Stop);
-    if let Some(tx) = st.midi.lock().unwrap().as_ref() {
+    if let Some(tx) = st.midi.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
         let _ = tx.send(midi::Cmd::Stop);
     }
     Config::guard_end();
@@ -918,6 +929,22 @@ fn quit_app(app: &AppHandle) {
 fn main() {
     let first_run = !Config::exists();
     let system_language = windows_language();
+    // Cualquier fallo interno queda en el registro (así se puede saber qué pasó sin depurar nada).
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let place = info
+            .location()
+            .map(|l| format!("{}:{}", l.file(), l.line()))
+            .unwrap_or_default();
+        let msg = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        log(&format!("fallo interno en {place}: {msg}"));
+        default_hook(info);
+    }));
     let mut cfg = Config::load();
     // Si la última vez se cerró de golpe, un plugin pudo ser la causa: arrancan todos desactivados.
     let fx_safe = Config::guard_start() && cfg.fx.values().flatten().any(|s| !s.bypass);
@@ -1014,7 +1041,7 @@ fn main() {
                 let _ = launcher.enable();
             }
             let (start_minimized, compact) = {
-                let mut m = shared.model.lock().unwrap();
+                let mut m = shared.model.lock().unwrap_or_else(|p| p.into_inner());
                 m.autostart = launcher.is_enabled().unwrap_or(false);
                 m.cfg_dirty = true;
                 st.update_midi_wanted(&m);
@@ -1029,16 +1056,17 @@ fn main() {
                     let _ = h.emit("meters", levels);
                 }
             });
-            *st.engine.lock().unwrap() = Some(engine::spawn(shared.clone(), notifier));
+            *st.engine.lock().unwrap_or_else(|p| p.into_inner()) = Some(engine::spawn(shared.clone(), notifier));
 
             // GoXLR Utility (si no está, simplemente no aparece conectada).
             let h = handle.clone();
-            *st.goxlr.lock().unwrap() = Some(goxlr::spawn(move |ev| on_goxlr(&h, ev)));
+            *st.goxlr.lock().unwrap_or_else(|p| p.into_inner()) = Some(goxlr::spawn(move |ev| on_goxlr(&h, ev)));
 
             // Controladores MIDI de cualquier marca.
             let h = handle.clone();
             let midi_handler: midi::Handler = Arc::new(move |ev| on_midi(&h, ev));
-            *st.midi.lock().unwrap() = Some(midi::spawn(st.midi_wanted.clone(), midi_handler));
+            *st.midi.lock().unwrap_or_else(|p| p.into_inner()) =
+                Some(midi::spawn(st.midi_wanted.clone(), midi_handler));
 
             // Atajos de teclado globales.
             register_hotkeys(&handle);
