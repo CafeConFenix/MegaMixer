@@ -136,6 +136,8 @@ pub struct Config {
     pub mic_device: Option<String>,
     pub parking: ParkingCfg,
     pub start_minimized: bool,
+    /// El usuario quiere que arranque con Windows (se vuelve a registrar en cada inicio).
+    pub autostart_wanted: bool,
     pub goxlr_enabled: bool,
     pub goxlr_bindings: Vec<Binding>,
     /// Último nombre conocido de cada salida (para mostrarlo aunque esté desconectada).
@@ -176,6 +178,7 @@ impl Default for Config {
             mic_device: None,
             parking: ParkingCfg::None,
             start_minimized: true,
+            autostart_wanted: true,
             goxlr_enabled: true,
             goxlr_bindings: Vec::new(),
             output_names: BTreeMap::new(),

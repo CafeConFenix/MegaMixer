@@ -17,6 +17,14 @@ use crate::model::{FxLive, Model};
 
 /// Cada cuánto se guarda el estado de los plugins cuyo editor se ha abierto.
 const COLLECT_EVERY: Duration = Duration::from_secs(8);
+/// Al arrancar el programa se espera un poco antes de cargar plugins: con Windows recién iniciado
+/// los servicios de licencias (Waves, iZotope...) aún no responden.
+const LOAD_DELAY: Duration = Duration::from_secs(8);
+
+/// Espera antes de reintentar un plugin que no pudo cargarse: 20 s, 40 s, 80 s y luego cada 2 min.
+fn retry_delay(tries: u32) -> Duration {
+    Duration::from_secs((10u64 << tries.clamp(1, 4)).min(120))
+}
 
 enum Msg {
     Loaded(u64, Result<Loaded, String>),
@@ -45,7 +53,10 @@ pub struct FxManager {
     live: HashMap<u64, Live>,
     pending: HashSet<u64>,
     /// Plugins que no se pudieron cargar (no se reintenta solo; se quitan y se vuelven a añadir).
-    broken: HashMap<u64, String>,
+    broken: HashMap<u64, (String, Instant)>,
+    /// Intentos de carga fallidos por plugin (para espaciar los reintentos).
+    tries: HashMap<u64, u32>,
+    started: Instant,
     applied: HashMap<String, Signature>,
     /// Plugins cuyo editor se ha abierto alguna vez: su estado puede haber cambiado.
     dirty: HashSet<u64>,
@@ -64,6 +75,8 @@ impl FxManager {
             live: HashMap::new(),
             pending: HashSet::new(),
             broken: HashMap::new(),
+            tries: HashMap::new(),
+            started: Instant::now(),
             applied: HashMap::new(),
             dirty: HashSet::new(),
             collecting: false,
@@ -117,7 +130,8 @@ impl FxManager {
                         }
                         Err(e) => {
                             crate::log(&format!("plugin {uid}: {e}"));
-                            self.broken.insert(uid, e);
+                            *self.tries.entry(uid).or_insert(0) += 1;
+                            self.broken.insert(uid, (e, Instant::now()));
                         }
                     }
                 }
@@ -144,6 +158,17 @@ impl FxManager {
             return;
         }
 
+        // Los plugins que fallaron al cargar se reintentan solos.
+        let due: Vec<u64> = self
+            .broken
+            .iter()
+            .filter(|(u, (_, at))| at.elapsed() >= retry_delay(self.tries.get(u).copied().unwrap_or(1)))
+            .map(|(u, _)| *u)
+            .collect();
+        for u in due {
+            self.broken.remove(&u);
+        }
+
         let wanted = Self::wanted(&m.cfg);
         let wanted_uids: HashSet<u64> = wanted.iter().flat_map(|(_, c)| c.iter().map(|s| s.uid)).collect();
 
@@ -163,6 +188,7 @@ impl FxManager {
                 retired.push(l.plugin);
             }
             self.broken.remove(&uid);
+            self.tries.remove(&uid);
             self.dirty.remove(&uid);
             m.fx_live.remove(&uid);
         }
@@ -171,6 +197,8 @@ impl FxManager {
         for (_, chain) in &wanted {
             for s in chain.iter() {
                 if s.bypass
+                    || m.fx_hold.contains(&s.uid)
+                    || self.started.elapsed() < LOAD_DELAY
                     || self.live.contains_key(&s.uid)
                     || self.pending.contains(&s.uid)
                     || self.broken.contains_key(&s.uid)
@@ -196,16 +224,17 @@ impl FxManager {
             let mut sig = Signature::new();
             let mut slots = Vec::new();
             for s in chain.iter() {
-                let status = if let Some(e) = self.broken.get(&s.uid) {
+                let off = s.bypass || m.fx_hold.contains(&s.uid);
+                let status = if let Some((e, _)) = self.broken.get(&s.uid) {
                     FxLive {
                         status: "error",
                         has_editor: false,
-                        error: Some(e.clone()),
+                        error: Some(format!("{e} (se reintenta solo)")),
                         audio: "none",
                     }
                 } else if let Some(l) = self.live.get_mut(&s.uid) {
-                    l.bypass.store(s.bypass, Ordering::Relaxed);
-                    sig.push((s.uid, s.bypass));
+                    l.bypass.store(off, Ordering::Relaxed);
+                    sig.push((s.uid, off));
                     slots.push(Slot::shared(
                         l.plugin.clone(),
                         l.bypass.clone(),
@@ -218,7 +247,7 @@ impl FxManager {
                         l.stats.changed.load(Ordering::Relaxed),
                     );
                     let before = std::mem::replace(&mut l.last, now);
-                    let audio = if s.bypass {
+                    let audio = if off {
                         "none"
                     } else if now.2 > before.2 {
                         "changed"
@@ -239,7 +268,7 @@ impl FxManager {
                         has_editor: l.has_editor,
                         error: None,
                     }
-                } else if s.bypass && !self.pending.contains(&s.uid) {
+                } else if off && !self.pending.contains(&s.uid) {
                     FxLive {
                         status: "off",
                         has_editor: false,

@@ -343,9 +343,13 @@ fn set_settings(app: AppHandle, start_minimized: bool, autostart: bool, parking:
     if let Err(e) = res {
         log(&format!("autoarranque: {e}"));
     }
+    if autostart {
+        fix_startup_approved();
+    }
     let enabled = launcher.is_enabled().unwrap_or(false);
     with_model(&app, |m, _| {
         m.autostart = enabled;
+        m.cfg.autostart_wanted = autostart;
         m.cfg.start_minimized = start_minimized;
         m.cfg.parking = parking;
     });
@@ -442,6 +446,7 @@ fn fx_move(app: AppHandle, uid: u64, dir: i32) {
 #[tauri::command]
 fn fx_bypass(app: AppHandle, uid: u64, on: bool) {
     with_model(&app, |m, _| {
+        m.fx_hold.remove(&uid);
         if let Some(s) = m.cfg.fx_slot_mut(uid) {
             s.bypass = on;
         }
@@ -913,6 +918,50 @@ fn main_visible(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+/// Windows guarda aparte si el usuario desactivó un programa de inicio (Administrador de tareas →
+/// Inicio): aunque la entrada exista, no arranca. Se vuelve a marcar como activada.
+fn fix_startup_approved() {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const NO_WINDOW: u32 = 0x0800_0000;
+    const RUN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    const APPROVED: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    let Some(exe) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()))
+    else {
+        return;
+    };
+    let Ok(out) = Command::new("reg")
+        .args(["query", RUN])
+        .creation_flags(NO_WINDOW)
+        .output()
+    else {
+        return;
+    };
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let Some(i) = line.find("REG_SZ") else { continue };
+        let (name, data) = (line[..i].trim(), line[i + 6..].to_lowercase());
+        if name.is_empty() || !data.contains(&exe) {
+            continue;
+        }
+        let _ = Command::new("reg")
+            .args([
+                "add",
+                APPROVED,
+                "/v",
+                name,
+                "/t",
+                "REG_BINARY",
+                "/d",
+                "020000000000000000000000",
+                "/f",
+            ])
+            .creation_flags(NO_WINDOW)
+            .output();
+    }
+}
+
 fn quit_app(app: &AppHandle) {
     let st = app.state::<AppState>();
     let (tx, rx) = mpsc::channel();
@@ -945,21 +994,21 @@ fn main() {
         log(&format!("fallo interno en {place}: {msg}"));
         default_hook(info);
     }));
-    let mut cfg = Config::load();
+    let cfg = Config::load();
     // Si la última vez se cerró de golpe, un plugin pudo ser la causa: arrancan todos desactivados.
     let fx_safe = Config::guard_start() && cfg.fx.values().flatten().any(|s| !s.bypass);
-    if fx_safe {
-        for s in cfg.fx.values_mut().flatten() {
-            s.bypass = true;
-        }
-    }
+    let fx_hold: std::collections::BTreeSet<u64> = if fx_safe {
+        cfg.fx.values().flatten().filter(|s| !s.bypass).map(|s| s.uid).collect()
+    } else {
+        Default::default()
+    };
     let shared = Arc::new(Shared {
         ui_visible: AtomicBool::new(false),
         fx_host: std::sync::OnceLock::new(),
         model: Mutex::new(Model {
             cfg,
             fx_safe,
-            cfg_dirty: fx_safe,
+            fx_hold,
             system_language: system_language.clone(),
             ..Default::default()
         }),
@@ -1037,8 +1086,20 @@ fn main() {
 
             // Primera vez: activar el arranque con Windows.
             let launcher = app.autolaunch();
-            if first_run {
-                let _ = launcher.enable();
+            // Se registra de nuevo en cada inicio: así sigue valiendo si cambia la carpeta de instalación
+            // o si algo borró la entrada, y se corrige que Windows la tenga marcada como desactivada.
+            let wanted = first_run
+                || shared
+                    .model
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .cfg
+                    .autostart_wanted;
+            if wanted {
+                if let Err(e) = launcher.enable() {
+                    log(&format!("autoarranque: {e}"));
+                }
+                fix_startup_approved();
             }
             let (start_minimized, compact) = {
                 let mut m = shared.model.lock().unwrap_or_else(|p| p.into_inner());

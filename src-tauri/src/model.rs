@@ -129,6 +129,8 @@ pub struct Model {
     pub fx_routed: std::collections::BTreeSet<String>,
     /// La última vez no se cerró bien: los plugins han arrancado desactivados.
     pub fx_safe: bool,
+    /// Plugins retenidos tras un cierre brusco: no se cargan hasta que el usuario los active.
+    pub fx_hold: std::collections::BTreeSet<u64>,
 }
 
 pub struct Shared {
@@ -355,7 +357,7 @@ impl Model {
                             FxSlotDto {
                                 uid: s.uid,
                                 name: s.name.clone(),
-                                bypass: s.bypass,
+                                bypass: s.bypass || self.fx_hold.contains(&s.uid),
                                 status: live.map_or("loading", |l| l.status),
                                 has_editor: live.is_some_and(|l| l.has_editor),
                                 error: live.and_then(|l| l.error.clone()),

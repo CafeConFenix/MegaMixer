@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.4
+
+- Start with Windows, made robust: the startup entry is registered again at every launch (it survives updates and folder changes), and if Windows has it marked as disabled in Task Manager → Startup, it is switched back on.
+- VST plugins at startup: saved plugins load by themselves a few seconds after the app starts (so Windows and the Waves/iZotope licence services are up) and a plugin that fails to load is retried automatically (after 20 s, 40 s, 80 s, then every 2 min) instead of staying broken. Plugins you left active are active as soon as they finish loading.
+- After an abrupt close, plugins are held off for that session only; your saved on/off choices are no longer overwritten, so the next normal start loads them again. Plugins that an earlier version left switched off need to be turned on once.
+
 ## 0.3.3
 
 - Fix: VST plugins were switched off at every PC start. Shutting down or restarting Windows kills the app without a clean exit, and the safe mode took that for a crash. It now only counts when the previous run ended abruptly during the same Windows session. If your plugins are still switched off from before, turn them on once and they will stay on.
