@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.5
+
+- Start with Windows, second route: besides the registry entry, a shortcut is kept in your Startup folder (and removed if you turn "Start with Windows" off), so if one of the two is blocked the other still launches the app. The startup launch no longer opens the window if both fire at once. The log now records how the app was launched, to help find out if it ever fails again.
+
 ## 0.3.4
 
 - Start with Windows, made robust: the startup entry is registered again at every launch (it survives updates and folder changes), and if Windows has it marked as disabled in Task Manager → Startup, it is switched back on.

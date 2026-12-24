@@ -346,6 +346,7 @@ fn set_settings(app: AppHandle, start_minimized: bool, autostart: bool, parking:
     if autostart {
         fix_startup_approved();
     }
+    std::thread::spawn(move || startup_shortcut(autostart));
     let enabled = launcher.is_enabled().unwrap_or(false);
     with_model(&app, |m, _| {
         m.autostart = enabled;
@@ -962,6 +963,48 @@ fn fix_startup_approved() {
     }
 }
 
+/// Segunda vía de arranque con Windows: un acceso directo en la carpeta Inicio. No depende de la clave
+/// del registro ni de lo que marque el Administrador de tareas, así que si una falla la otra funciona.
+fn startup_shortcut(on: bool) {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const NO_WINDOW: u32 = 0x0800_0000;
+    let Some(appdata) = std::env::var_os("APPDATA") else {
+        return;
+    };
+    let lnk = std::path::Path::new(&appdata).join(r"Microsoft\Windows\Start Menu\Programs\Startup\Mega Mixer.lnk");
+    if !on {
+        let _ = std::fs::remove_file(&lnk);
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let dir = exe.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let q = |p: &std::path::Path| p.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.Arguments='--minimized';\
+         $s.WorkingDirectory='{}';$s.Save()",
+        q(&lnk),
+        q(&exe),
+        q(&dir)
+    );
+    let ok = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            &script,
+        ])
+        .creation_flags(NO_WINDOW)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if !ok {
+        log("no se pudo crear el acceso directo de inicio");
+    }
+}
+
 fn quit_app(app: &AppHandle) {
     let st = app.state::<AppState>();
     let (tx, rx) = mpsc::channel();
@@ -1015,7 +1058,12 @@ fn main() {
     });
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // Si Windows lanza dos entradas de inicio a la vez, la segunda no debe abrir la ventana.
+            if !args.iter().any(|a| a == "--minimized") {
+                show_main(app);
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -1101,6 +1149,12 @@ fn main() {
                 }
                 fix_startup_approved();
             }
+            std::thread::spawn(move || startup_shortcut(wanted));
+            log(&format!(
+                "arranque: args={:?} autoarranque={}",
+                std::env::args().skip(1).collect::<Vec<_>>(),
+                launcher.is_enabled().unwrap_or(false)
+            ));
             let (start_minimized, compact) = {
                 let mut m = shared.model.lock().unwrap_or_else(|p| p.into_inner());
                 m.autostart = launcher.is_enabled().unwrap_or(false);
