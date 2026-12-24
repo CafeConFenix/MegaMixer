@@ -138,6 +138,8 @@ pub struct Config {
     pub start_minimized: bool,
     /// El usuario quiere que arranque con Windows (se vuelve a registrar en cada inicio).
     pub autostart_wanted: bool,
+    /// Migraciones de ajustes ya aplicadas (1: reactivar plugins que un modo seguro antiguo dejó apagados).
+    pub fx_fix: u8,
     pub goxlr_enabled: bool,
     pub goxlr_bindings: Vec<Binding>,
     /// Último nombre conocido de cada salida (para mostrarlo aunque esté desconectada).
@@ -179,6 +181,7 @@ impl Default for Config {
             parking: ParkingCfg::None,
             start_minimized: true,
             autostart_wanted: true,
+            fx_fix: 0,
             goxlr_enabled: true,
             goxlr_bindings: Vec::new(),
             output_names: BTreeMap::new(),

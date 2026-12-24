@@ -277,8 +277,13 @@ function fxButton(target, name) {
   const n = fxCount(target);
   b.setAttribute('aria-pressed', n > 0);
   b.innerHTML = 'FX' + (n ? `<span class="fx-badge">${n}</span>` : '');
+  // Estado de los plugins de un vistazo: cargando, listos o con problemas.
+  const sl = S.fx?.[target] || [];
+  const state = !sl.length ? '' : sl.some(s => s.status === 'error' || s.status === 'failed') ? 'bad'
+    : sl.some(s => s.status === 'loading') ? 'wait' : sl.every(s => s.bypass) ? 'off' : 'ok';
+  if (state) { b.dataset.fx = state; b.title = t('fx.state.' + state); }
   const label = t('fx.open', { n: name });
-  b.title = label; b.setAttribute('aria-label', label);
+  b.title = (b.title ? b.title + ' · ' : '') + label; b.setAttribute('aria-label', label);
   b.onclick = () => openFx(target);
   return b;
 }
@@ -1198,7 +1203,7 @@ function demoApi() {
     monitor: false,
     levels: [],
     settings: { autostart: true, start_minimized: true, parking: { kind: 'none' }, mic_device: null, language: null, system_language: q.get('lang') || navigator.language.slice(0, 2),
-      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.3.5', arch: 'x86_64' },
+      mic_denoise: false, mic_gate: false, compact: q.get('compact') === '1', check_updates: true, version: '0.3.6', arch: 'x86_64' },
     goxlr: { enabled: true, live: { connected: false, serial: null, volumes: {} }, bindings: [], channels: gxChannels },
     midi: { enabled: true, live: { ports: [], learning: null }, bindings: [] },
     warnings: [],

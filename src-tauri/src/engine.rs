@@ -360,6 +360,14 @@ impl Engine {
             if self.policy.is_none() && !self.outputs.is_empty() {
                 warnings.push(Warning::new("no_policy"));
             }
+            let auto_park = self
+                .outputs
+                .iter()
+                .find(|d| {
+                    let n = d.name.to_lowercase();
+                    PARKING_HINTS.iter().any(|h| n.contains(h))
+                })
+                .map(|d| d.id.clone());
             let parking = match &m.cfg.parking {
                 ParkingCfg::None => Parking::None,
                 ParkingCfg::MuteSession => Parking::MuteSession,
@@ -386,10 +394,13 @@ impl Engine {
                 let action = if view.outputs.is_empty() && pb.has_any(key) && !view.muted {
                     Action::Fallback(fader_to_gain(view.gain_pct).min(1.0))
                 } else {
-                    // Con efectos y sin aparcamiento se silencia la sesión original: es la única forma
-                    // de que el audio pase por los plugins sin instalar nada.
+                    // Con efectos y sin aparcamiento elegido: si hay un cable virtual (VB-Cable...) se usa
+                    // él, que es lo fiable; si no, se silencia la sesión original (experimental).
                     let park = if view.fx && parking == Parking::None {
-                        Parking::MuteSession
+                        match &auto_park {
+                            Some(id) if !view.outputs.contains(id) => Parking::Device(id.clone()),
+                            _ => Parking::MuteSession,
+                        }
                     } else {
                         parking.clone()
                     };

@@ -243,3 +243,10 @@ svg.cables g:hover g.badge rect{stroke:var(--danger)}
 .fx-find select{width:100%}
 .node.input .grip{left:auto;right:4px}
 .reordering,.reordering *{cursor:grabbing !important;user-select:none}
+
+.fxbtn[data-fx]::after{content:"";width:7px;height:7px;border-radius:50%;background:var(--muted)}
+.fxbtn[data-fx="ok"]::after{background:#5bd68a}
+.fxbtn[data-fx="wait"]::after{background:#e6b450;animation:fxpulse 1s ease-in-out infinite}
+.fxbtn[data-fx="bad"]::after{background:#ff6b6b}
+@keyframes fxpulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.fxbtn[data-fx="wait"]::after{animation:none}}

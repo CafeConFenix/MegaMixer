@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.6
+
+- Fix: an app with VST effects and a single output (for example Spotify → a GoXLR channel) could end up silent. Without a parking device chosen, Mega Mixer now uses a virtual cable it finds (VB-Cable, Voicemeeter...) to park the original, which is reliable; muting the original session is only the last resort.
+- Plugins at startup: plugins that an old safe mode left switched off are switched on once, so every saved plugin loads in the background by itself and becomes active as soon as it is ready. The FX button shows a small dot: green = loaded and active, amber = loading, red = a plugin failed, grey = switched off.
+
 ## 0.3.5
 
 - Start with Windows, second route: besides the registry entry, a shortcut is kept in your Startup folder (and removed if you turn "Start with Windows" off), so if one of the two is blocked the other still launches the app. The startup launch no longer opens the window if both fire at once. The log now records how the app was launched, to help find out if it ever fails again.

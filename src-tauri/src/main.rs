@@ -1037,7 +1037,16 @@ fn main() {
         log(&format!("fallo interno en {place}: {msg}"));
         default_hook(info);
     }));
-    let cfg = Config::load();
+    let mut cfg = Config::load();
+    // Versiones antiguas dejaron plugins guardados como desactivados sin que el usuario lo pidiera:
+    // una sola vez se vuelven a activar para que carguen y suenen solos al arrancar.
+    let migrated = cfg.fx_fix < 1;
+    if migrated {
+        for s in cfg.fx.values_mut().flatten() {
+            s.bypass = false;
+        }
+        cfg.fx_fix = 1;
+    }
     // Si la última vez se cerró de golpe, un plugin pudo ser la causa: arrancan todos desactivados.
     let fx_safe = Config::guard_start() && cfg.fx.values().flatten().any(|s| !s.bypass);
     let fx_hold: std::collections::BTreeSet<u64> = if fx_safe {
@@ -1052,6 +1061,7 @@ fn main() {
             cfg,
             fx_safe,
             fx_hold,
+            cfg_dirty: migrated,
             system_language: system_language.clone(),
             ..Default::default()
         }),
