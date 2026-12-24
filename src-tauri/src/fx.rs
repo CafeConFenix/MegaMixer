@@ -57,6 +57,8 @@ pub struct FxManager {
     /// Intentos de carga fallidos por plugin (para espaciar los reintentos).
     tries: HashMap<u64, u32>,
     started: Instant,
+    /// Cuándo terminó la última carga (para dejar respirar entre una y otra).
+    last_done: Instant,
     applied: HashMap<String, Signature>,
     /// Plugins cuyo editor se ha abierto alguna vez: su estado puede haber cambiado.
     dirty: HashSet<u64>,
@@ -77,6 +79,7 @@ impl FxManager {
             broken: HashMap::new(),
             tries: HashMap::new(),
             started: Instant::now(),
+            last_done: Instant::now(),
             applied: HashMap::new(),
             dirty: HashSet::new(),
             collecting: false,
@@ -113,6 +116,7 @@ impl FxManager {
             match msg {
                 Msg::Loaded(uid, r) => {
                     self.pending.remove(&uid);
+                    self.last_done = Instant::now();
                     match r {
                         Ok(l) => {
                             self.live.insert(
@@ -194,8 +198,12 @@ impl FxManager {
         }
 
         // Carga lo que falta, cada plugin en su propio hilo: cargar uno puede tardar segundos.
-        for (_, chain) in &wanted {
+        // Uno a uno: cargar varios a la vez (sobre todo plugins del mismo WaveShell) puede cerrar el programa.
+        'load: for (_, chain) in &wanted {
             for s in chain.iter() {
+                if !self.pending.is_empty() || self.last_done.elapsed() < Duration::from_millis(1500) {
+                    break 'load;
+                }
                 if s.bypass
                     || m.fx_hold.contains(&s.uid)
                     || self.started.elapsed() < LOAD_DELAY

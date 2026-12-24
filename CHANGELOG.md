@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.7
+
+- Fix: Mega Mixer closed itself while loading the saved plugins at startup (amber dot), and then came back with them switched off. All plugins were loading at the same time; several at once (especially Waves plugins, which share one shell) can crash. They now load strictly one after another with a short pause between them, the same way as when you add them by hand.
+
 ## 0.3.6
 
 - Fix: an app with VST effects and a single output (for example Spotify → a GoXLR channel) could end up silent. Without a parking device chosen, Mega Mixer now uses a virtual cable it finds (VB-Cable, Voicemeeter...) to park the original, which is reliable; muting the original session is only the last resort.
