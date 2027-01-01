@@ -33,6 +33,15 @@ impl Session {
         }
     }
 
+    /// Volumen y silencio que tiene la sesión ahora mismo en Windows.
+    pub fn get(&self) -> Option<(f32, bool)> {
+        unsafe {
+            let v = self.volume.GetMasterVolume().ok()?;
+            let m = self.volume.GetMute().ok()?.as_bool();
+            Some((v, m))
+        }
+    }
+
     pub fn peak(&self) -> f32 {
         self.meter
             .as_ref()

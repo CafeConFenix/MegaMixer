@@ -138,7 +138,9 @@ struct Engine {
     failed: BTreeSet<String>,
     names: HashMap<String, String>,
     applied_policy: HashMap<u32, Option<String>>,
-    applied_volume: HashMap<u32, (u32, bool)>,
+    /// Última vez que se comprobó en Windows la salida de cada programa.
+    policy_checked: HashMap<u32, Instant>,
+    lost_logs: u32,
     /// Iconos ya buscados (también los que no se encontraron, para no repetir).
     icons: HashMap<String, Option<String>>,
     /// Plugins VST3; no existe hasta que hay algún efecto configurado.
@@ -171,7 +173,8 @@ impl Engine {
             failed: BTreeSet::new(),
             names: HashMap::new(),
             applied_policy: HashMap::new(),
-            applied_volume: HashMap::new(),
+            policy_checked: HashMap::new(),
+            lost_logs: 0,
             icons: HashMap::new(),
             fx: Some(fx),
         })
@@ -275,7 +278,7 @@ impl Engine {
         self.sessions = sessions::list(&self.en, &self.outputs, &mut self.session_cache);
         let live: HashSet<u32> = self.sessions.iter().map(|s| s.pid).collect();
         self.applied_policy.retain(|pid, _| live.contains(pid));
-        self.applied_volume.retain(|pid, _| live.contains(pid));
+        self.policy_checked.retain(|pid, _| live.contains(pid));
 
         // Agrupa sesiones por programa.
         let mut groups: BTreeMap<String, (String, Vec<usize>)> = BTreeMap::new();
@@ -578,6 +581,7 @@ impl Engine {
                 ),
             );
         }
+        let report = self.routing_report(&todo);
         self.sync_routes(wanted);
         {
             let routed: BTreeSet<String> = self.routes.keys().cloned().collect();
@@ -585,11 +589,11 @@ impl Engine {
             if m.fx_routed != routed {
                 m.fx_routed = routed;
             }
+            m.routing = report;
         }
 
         // Limpia cachés de procesos que ya no existen.
         let alive: Vec<u32> = self.sessions.iter().map(|s| s.pid).collect();
-        self.applied_volume.retain(|pid, _| alive.contains(pid));
         self.applied_policy.retain(|pid, _| alive.contains(pid));
     }
 
@@ -650,24 +654,100 @@ impl Engine {
         let Some(p) = &self.policy else { return };
         let want = device.cloned();
         if self.applied_policy.get(&pid) == Some(&want) {
-            return;
+            // Windows puede olvidar la salida de un programa (el programa reabre su sonido, la GoXLR
+            // se reconecta...). Cada 5 s se comprueba y, si se ha perdido, se vuelve a poner.
+            let due = self
+                .policy_checked
+                .get(&pid)
+                .map_or(true, |t| t.elapsed() >= Duration::from_secs(5));
+            if want.is_none() || !due {
+                return;
+            }
+            self.policy_checked.insert(pid, Instant::now());
+            if p.get_app_output(pid).is_some() {
+                return;
+            }
+            if self.lost_logs < 20 {
+                self.lost_logs += 1;
+                crate::log(&format!("la salida de pid {pid} se había perdido; se vuelve a poner"));
+            }
         }
         match p.set_app_output(pid, want.as_deref()) {
             Ok(()) => {
                 self.applied_policy.insert(pid, want);
+                self.policy_checked.insert(pid, Instant::now());
             }
             Err(e) => crate::log(&format!("salida de pid {pid}: {e}")),
         }
     }
 
+    /// Pone volumen y silencio solo si la sesión no los tiene ya. Se mira el estado real de Windows:
+    /// una sesión nueva (otro dispositivo, el programa reabre el sonido) empieza con sus propios valores.
     fn set_session(&mut self, idx: usize, volume: f32, mute: bool) {
         let s = &self.sessions[idx];
-        let want = (volume.to_bits(), mute);
-        if self.applied_volume.get(&s.pid) == Some(&want) {
-            return;
+        let volume = volume.clamp(0.0, 1.0);
+        if let Some((v, m)) = s.get() {
+            if m == mute && (v - volume).abs() < 0.002 {
+                return;
+            }
         }
         s.set(volume, mute);
-        self.applied_volume.insert(s.pid, want);
+    }
+
+    /// Una línea por programa para el informe de diagnóstico: qué plan tiene, a qué salida debería
+    /// ir, a cuál va realmente según Windows y cómo están sus sesiones.
+    fn routing_report(&self, todo: &[Todo]) -> Vec<String> {
+        let name_of = |id: &str| -> String {
+            self.outputs
+                .iter()
+                .find(|d| d.id == id)
+                .map(|d| d.name.clone())
+                .unwrap_or_else(|| format!("?({id})"))
+        };
+        let mut out = Vec::new();
+        for t in todo {
+            if t.key == SYSTEM_KEY {
+                continue;
+            }
+            let plan = match &t.action {
+                Action::Fallback(_) => "fallback (outputs missing)".to_string(),
+                Action::Plan(Plan::Silent) => "silent".to_string(),
+                Action::Plan(Plan::Direct { output, .. }) => format!("direct -> {}", name_of(output)),
+                Action::Plan(Plan::Engine { outputs, park, .. }) => {
+                    let o: Vec<String> = outputs.iter().map(|o| name_of(o)).collect();
+                    let park = match park {
+                        Parking::None => "none".to_string(),
+                        Parking::MuteSession => "mute session".to_string(),
+                        Parking::Device(id) => name_of(id),
+                    };
+                    format!("engine -> {} (original parked: {park})", o.join(" + "))
+                }
+                Action::Plan(Plan::Hybrid { primary, extra, .. }) => {
+                    let o: Vec<String> = extra.iter().map(|o| name_of(o)).collect();
+                    format!("hybrid -> {} + {}", name_of(primary), o.join(" + "))
+                }
+            };
+            let mut line = format!("{}: {plan}", t.key.trim_start_matches("app:"));
+            for &i in &t.idx {
+                let s = &self.sessions[i];
+                let actual = self
+                    .policy
+                    .as_ref()
+                    .and_then(|p| p.get_app_output(s.pid))
+                    .map(|id| name_of(&id))
+                    .unwrap_or_else(|| "Windows default".into());
+                let st = match s.get() {
+                    Some((v, m)) => format!("vol {:.0}%{}", v * 100.0, if m { " MUTED" } else { "" }),
+                    None => "vol ?".into(),
+                };
+                line.push_str(&format!(
+                    "\n    pid {}: Windows sends it to [{actual}], session {st}",
+                    s.pid
+                ));
+            }
+            out.push(line);
+        }
+        out
     }
 
     fn meters(&mut self) -> BTreeMap<String, f32> {
@@ -705,7 +785,6 @@ impl Engine {
                 self.applied_policy.remove(&pid);
                 self.set_policy(pid, first.as_ref());
             }
-            self.applied_volume.remove(&pid);
             let vol = fader_to_gain(cfg.volume(&key)).min(1.0);
             let silent = cfg.muted(&key) || (first.is_none() && !pb.has_any(&key));
             self.set_session(i, vol, silent);

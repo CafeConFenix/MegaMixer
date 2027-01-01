@@ -660,6 +660,16 @@ fn get_diagnostics(st: State<AppState>) -> String {
         m.cfg.hotkeys.len(),
         m.cfg.scenes.len()
     );
+    let _ = writeln!(s, "\nRouting (what Mega Mixer asked for vs. what Windows does):");
+    if m.routing.is_empty() {
+        let _ = writeln!(s, "- (nothing yet)");
+    }
+    for l in &m.routing {
+        let _ = writeln!(s, "- {l}");
+    }
+    if m.goxlr.connected {
+        let _ = writeln!(s, "GoXLR faders: {:?}", m.goxlr.volumes);
+    }
     let codes: Vec<&str> = m.warnings.iter().map(|w| w.code).collect();
     let _ = writeln!(
         s,

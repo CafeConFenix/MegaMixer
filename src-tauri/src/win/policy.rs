@@ -75,7 +75,6 @@ impl PolicyConfig {
         }
     }
 
-    #[allow(dead_code)]
     pub fn get_app_output(&self, pid: u32) -> Option<String> {
         unsafe {
             let f: GetFn = transmute(self.slot(SLOT_GET));

@@ -131,6 +131,8 @@ pub struct Model {
     pub fx_safe: bool,
     /// Plugins retenidos tras un cierre brusco: no se cargan hasta que el usuario los active.
     pub fx_hold: std::collections::BTreeSet<u64>,
+    /// Una línea por programa: plan, salida pedida y salida real en Windows (para el informe de diagnóstico).
+    pub routing: Vec<String>,
 }
 
 pub struct Shared {
