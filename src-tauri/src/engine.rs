@@ -141,6 +141,8 @@ struct Engine {
     /// Última vez que se comprobó en Windows la salida de cada programa.
     policy_checked: HashMap<u32, Instant>,
     lost_logs: u32,
+    /// Programas a los que Windows rechazó la salida: no se insiste hasta pasado un rato.
+    policy_failed: HashMap<u32, Instant>,
     /// Iconos ya buscados (también los que no se encontraron, para no repetir).
     icons: HashMap<String, Option<String>>,
     /// Plugins VST3; no existe hasta que hay algún efecto configurado.
@@ -175,6 +177,7 @@ impl Engine {
             applied_policy: HashMap::new(),
             policy_checked: HashMap::new(),
             lost_logs: 0,
+            policy_failed: HashMap::new(),
             icons: HashMap::new(),
             fx: Some(fx),
         })
@@ -279,6 +282,7 @@ impl Engine {
         let live: HashSet<u32> = self.sessions.iter().map(|s| s.pid).collect();
         self.applied_policy.retain(|pid, _| live.contains(pid));
         self.policy_checked.retain(|pid, _| live.contains(pid));
+        self.policy_failed.retain(|pid, _| live.contains(pid));
 
         // Agrupa sesiones por programa.
         let mut groups: BTreeMap<String, (String, Vec<usize>)> = BTreeMap::new();
@@ -651,7 +655,18 @@ impl Engine {
     }
 
     fn set_policy(&mut self, pid: u32, device: Option<&String>) {
+        // pid 0 son los sonidos del sistema: no tienen salida propia que cambiar.
+        if pid == 0 {
+            return;
+        }
         let Some(p) = &self.policy else { return };
+        if self
+            .policy_failed
+            .get(&pid)
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(30))
+        {
+            return;
+        }
         let want = device.cloned();
         if self.applied_policy.get(&pid) == Some(&want) {
             // Windows puede olvidar la salida de un programa (el programa reabre su sonido, la GoXLR
@@ -677,7 +692,10 @@ impl Engine {
                 self.applied_policy.insert(pid, want);
                 self.policy_checked.insert(pid, Instant::now());
             }
-            Err(e) => crate::log(&format!("salida de pid {pid}: {e}")),
+            Err(e) => {
+                self.policy_failed.insert(pid, Instant::now());
+                crate::log(&format!("salida de pid {pid}: {e}"));
+            }
         }
     }
 

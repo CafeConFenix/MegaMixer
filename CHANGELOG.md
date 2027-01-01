@@ -4,6 +4,7 @@
 
 - Fix: volume and mute are now checked against the real state of each audio session in Windows instead of a remembered value. A session that appears on a new device (for example when an app is moved to a GoXLR channel) used to keep an old muted or low state because Mega Mixer thought it had already set it.
 - Fix: if Windows forgets which output an app was sent to (the app reopens its sound, the GoXLR reconnects), Mega Mixer notices within a few seconds and sets it again.
+- Fix: Windows refused to change the output of the "System sounds" session (pid 0) and Mega Mixer retried it hundreds of times per second, filling the log. It is now skipped, and any app Windows refuses is left alone for 30 seconds before trying again.
 - The diagnostics report now has a "Routing" section: for every app, the plan, the output Mega Mixer asked for, the output Windows actually uses, and the session volume and mute, plus the GoXLR fader values.
 
 ## 0.3.7
