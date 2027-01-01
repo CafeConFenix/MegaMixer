@@ -1,7 +1,7 @@
 //! Cliente de GoXLR Utility (https://github.com/GoXLR-on-Linux/goxlr-utility).
 //! Se conecta a su WebSocket local, lee los volúmenes de los faders y los puede cambiar.
 //! Si la Utility no está abierta, reintenta cada 5 segundos sin molestar.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
@@ -23,6 +23,8 @@ pub enum Event {
     Disconnected,
     /// Volúmenes 0..=255 por canal (todos o solo los que han cambiado).
     Volumes(BTreeMap<String, u8>),
+    /// Canales silenciados en la mesa (botón del fader).
+    Muted(BTreeSet<String>),
 }
 
 pub fn spawn(on_event: impl Fn(Event) + Send + 'static) -> Sender<Cmd> {
@@ -42,6 +44,7 @@ fn run(rx: Receiver<Cmd>, on_event: impl Fn(Event)) {
             }
             let _ = ws.send(Message::Text(json!({"id": 0, "data": "GetStatus"}).to_string()));
             let mut serial: Option<String> = None;
+            let mut faders: BTreeMap<String, (String, String)> = BTreeMap::new();
             let mut next_id: u64 = 1;
             'conn: loop {
                 loop {
@@ -60,7 +63,7 @@ fn run(rx: Receiver<Cmd>, on_event: impl Fn(Event)) {
                     }
                 }
                 match ws.read() {
-                    Ok(Message::Text(t)) => handle(&t, &mut serial, &on_event),
+                    Ok(Message::Text(t)) => handle(&t, &mut serial, &mut faders, &on_event),
                     Ok(Message::Close(_)) => break,
                     Ok(_) => {}
                     Err(tungstenite::Error::Io(e))
@@ -86,7 +89,21 @@ fn run(rx: Receiver<Cmd>, on_event: impl Fn(Event)) {
     }
 }
 
-fn handle(text: &str, serial: &mut Option<String>, on_event: &impl Fn(Event)) {
+/// Canales cuyo fader está silenciado (cualquier estado distinto de "Unmuted").
+fn muted_channels(faders: &BTreeMap<String, (String, String)>) -> BTreeSet<String> {
+    faders
+        .values()
+        .filter(|(_, state)| state != "Unmuted" && !state.is_empty())
+        .map(|(ch, _)| ch.clone())
+        .collect()
+}
+
+fn handle(
+    text: &str,
+    serial: &mut Option<String>,
+    faders: &mut BTreeMap<String, (String, String)>,
+    on_event: &impl Fn(Event),
+) {
     let Ok(v) = serde_json::from_str::<Value>(text) else {
         return;
     };
@@ -104,6 +121,15 @@ fn handle(text: &str, serial: &mut Option<String>, on_event: &impl Fn(Event)) {
                 }
             }
             on_event(Event::Volumes(vols));
+            faders.clear();
+            if let Some(map) = mixer["fader_status"].as_object() {
+                for (f, st) in map {
+                    let ch = st["channel"].as_str().unwrap_or("").to_string();
+                    let state = st["mute_state"].as_str().unwrap_or("").to_string();
+                    faders.insert(f.clone(), (ch, state));
+                }
+            }
+            on_event(Event::Muted(muted_channels(faders)));
         } else {
             on_event(Event::Connected(None));
         }
@@ -111,12 +137,28 @@ fn handle(text: &str, serial: &mut Option<String>, on_event: &impl Fn(Event)) {
     }
     if let Some(ops) = data["Patch"].as_array() {
         let mut vols = BTreeMap::new();
+        let mut faders_changed = false;
         for op in ops {
             let kind = op["op"].as_str().unwrap_or("");
             if kind != "replace" && kind != "add" {
                 continue;
             }
             let Some(path) = op["path"].as_str() else { continue };
+            let parts: Vec<&str> = path.split('/').collect();
+            if let ["", "mixers", s, "fader_status", fader, field] = parts.as_slice() {
+                if serial.as_deref() == Some(*s) {
+                    if let Some(val) = op["value"].as_str() {
+                        let e = faders.entry(fader.to_string()).or_default();
+                        match *field {
+                            "channel" => e.0 = val.to_string(),
+                            "mute_state" => e.1 = val.to_string(),
+                            _ => continue,
+                        }
+                        faders_changed = true;
+                    }
+                }
+                continue;
+            }
             if let Some((s, ch)) = parse_volume_patch(path) {
                 if serial.as_deref() == Some(s.as_str()) {
                     if let Some(n) = op["value"].as_u64() {
@@ -127,6 +169,9 @@ fn handle(text: &str, serial: &mut Option<String>, on_event: &impl Fn(Event)) {
         }
         if !vols.is_empty() {
             on_event(Event::Volumes(vols));
+        }
+        if faders_changed {
+            on_event(Event::Muted(muted_channels(faders)));
         }
     }
 }

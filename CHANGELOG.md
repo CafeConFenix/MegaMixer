@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.9
+
+- New: Mega Mixer now reads the mute button of each GoXLR fader. If a GoXLR channel that has apps routed to it (Game, Music...) is muted on the mixer, a warning says so. Before, it could look perfectly routed and be silent because the channel was muted on the hardware.
+- The log now records the routing (plan, output Windows really uses, session volume and mute, and whether the app is making sound) every time it changes, including when sound starts or stops. Useful when you can't open the window while a game is running.
+
 ## 0.3.8
 
 - Fix: volume and mute are now checked against the real state of each audio session in Windows instead of a remembered value. A session that appears on a new device (for example when an app is moved to a GoXLR channel) used to keep an old muted or low state because Mega Mixer thought it had already set it.

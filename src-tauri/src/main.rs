@@ -763,6 +763,7 @@ fn on_goxlr(app: &AppHandle, ev: goxlr::Event) {
                 m.goxlr.serial = serial;
             }
             goxlr::Event::Disconnected => m.goxlr = GoxlrLive::default(),
+            goxlr::Event::Muted(set) => m.goxlr.muted = set,
             goxlr::Event::Volumes(vols) => {
                 for (ch, raw) in vols {
                     let pct = vol255_to_pct(raw);

@@ -141,6 +141,8 @@ struct Engine {
     /// Última vez que se comprobó en Windows la salida de cada programa.
     policy_checked: HashMap<u32, Instant>,
     lost_logs: u32,
+    last_routing: Vec<String>,
+    last_routing_log: Instant,
     /// Programas a los que Windows rechazó la salida: no se insiste hasta pasado un rato.
     policy_failed: HashMap<u32, Instant>,
     /// Iconos ya buscados (también los que no se encontraron, para no repetir).
@@ -177,6 +179,8 @@ impl Engine {
             applied_policy: HashMap::new(),
             policy_checked: HashMap::new(),
             lost_logs: 0,
+            last_routing: Vec::new(),
+            last_routing_log: Instant::now(),
             policy_failed: HashMap::new(),
             icons: HashMap::new(),
             fx: Some(fx),
@@ -586,6 +590,13 @@ impl Engine {
             );
         }
         let report = self.routing_report(&todo);
+        // Queda en el registro cada vez que cambia (también cuando empieza o para el sonido), para poder
+        // ver después qué pasaba aunque no se pueda abrir la ventana mientras suena un juego.
+        if report != self.last_routing && self.last_routing_log.elapsed() >= Duration::from_secs(2) {
+            crate::log(&format!("enrutado:\n{}", report.join("\n")));
+            self.last_routing = report.clone();
+            self.last_routing_log = Instant::now();
+        }
         self.sync_routes(wanted);
         {
             let routed: BTreeSet<String> = self.routes.keys().cloned().collect();
@@ -759,8 +770,9 @@ impl Engine {
                     None => "vol ?".into(),
                 };
                 line.push_str(&format!(
-                    "\n    pid {}: Windows sends it to [{actual}], session {st}",
-                    s.pid
+                    "\n    pid {}: Windows sends it to [{actual}], session {st}, audio: {}",
+                    s.pid,
+                    if s.peak() > 0.01 { "yes" } else { "no" }
                 ));
             }
             out.push(line);

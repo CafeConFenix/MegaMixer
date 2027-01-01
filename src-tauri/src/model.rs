@@ -34,6 +34,8 @@ pub struct GoxlrLive {
     pub serial: Option<String>,
     /// Canal → volumen en % (0..=100).
     pub volumes: BTreeMap<String, u16>,
+    /// Canales silenciados en la mesa.
+    pub muted: std::collections::BTreeSet<String>,
 }
 
 /// Aviso para la interfaz. `code` se traduce allí; `name` e `id` son datos opcionales.
@@ -390,8 +392,22 @@ impl Model {
                 live: self.midi.clone(),
                 bindings: midi_bindings,
             },
-            warnings: self.warnings.clone(),
+            warnings: self.warning_list(),
         }
+    }
+
+    /// Avisos del motor más los que dependen de la GoXLR: un canal silenciado en la mesa con programas enlazados.
+    fn warning_list(&self) -> Vec<Warning> {
+        let mut w = self.warnings.clone();
+        for d in &self.outputs {
+            let Some(ch) = self.goxlr_channel_of(&d.id) else {
+                continue;
+            };
+            if self.goxlr.muted.contains(ch) && self.cfg.links.iter().any(|(_, o)| o == &d.id) {
+                w.push(Warning::named("goxlr_muted", ch));
+            }
+        }
+        w
     }
 }
 
